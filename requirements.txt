@@ -1,0 +1,46 @@
+# Core Libraries
+numpy
+pandas
+scikit-learn
+joblib
+requests
+python-dotenv
+SQLAlchemy
+psycopg2-binary # For PostgreSQL database adapter
+
+# Asynchronous Libraries
+asyncio # Built-in, but good to remember its role
+uvicorn[standard] # ASGI server to run FastAPI applications
+fastapi # Web framework for APIs and dashboard
+aiokafka # Asynchronous Kafka client
+
+# Database ORM
+sqlmodel # SQLModel builds on SQLAlchemy and Pydantic, making it ideal for FastAPI
+
+# NLP Libraries
+transformers
+torch # Or tensorflow-cpu/tensorflow for deep learning models
+# nltk # Only if you specifically use NLTK functionalities (e.g., specific tokenizers, corporas)
+# spacy # Only if you specifically use spaCy for advanced NLP (e.g., NER, dependency parsing)
+
+# Computer Vision Libraries
+opencv-python # For image/video processing
+Pillow # PIL Fork, often a dependency for image handling
+
+# Audio Libraries
+librosa # For audio analysis
+soundfile # For reading/writing sound files
+
+# Utilities and Logging
+loguru # Recommended for advanced logging (if using, replace get_logger logic)
+# pydantic # FastAPI uses Pydantic for data validation, often installed as a FastAPI dep.
+# But explicitly listing can be good if you use it heavily outside FastAPI models.
+
+# Testing (Development/CI/CD, not strictly for runtime)
+pytest
+pytest-cov
+pytest-asyncio # For testing async code with pytest
+
+# Optional: MLOps/Data Versioning (if you integrate these tools)
+# mlflow # For experiment tracking, model versioning
+# dvc # For data version control

@@ -1,0 +1,104 @@
+# src/database/models.py
+from sqlmodel import SQLModel, Field, Relationship
+from typing import Optional, List, Dict, Any
+from datetime import datetime
+import json # For handling JSON strings
+
+# Note: We're using SQLModel which internally uses SQLAlchemy and Pydantic.
+# It automatically provides `Base` for SQLAlchemy declarative models.
+
+class ThreatEvent(SQLModel, table=True):
+    """
+    Represents a specific threat event detected by the system.
+    This could be linked to a CommunicationRecord or stand alone for system-level alerts.
+    """
+    id: Optional[int] = Field(default=None, primary_key=True)
+    communication_id: Optional[str] = Field(default=None, index=True) # Link to communication if applicable
+    event_type: str = Field(index=True) # e.g., 'deepfake_voice', 'topic_drift', 'malicious_intent'
+    source_module: str # e.g., 'deepfake_auth', 'content_analysis', 'fusion_decision'
+    detected_at: datetime = Field(default_factory=datetime.utcnow)
+    severity_score: float = Field(default=0.0) # A specific score for this threat event
+    threat_level: str # e.g., 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'BENIGN'
+    description: Optional[str] = None
+    details: Optional[str] = Field(default=None, sa_column_kwargs={"type": json.dumps}) # Store JSON string of additional info
+
+    class Config:
+        json_encoders = {datetime: lambda dt: dt.isoformat()} # For Pydantic serialization
+
+class CommunicationRecord(SQLModel, table=True):
+    """
+    Centralized model for all communication data and its analysis results
+    across the entire Deepfake Detection Framework.
+    This replaces both previous CommunicationRecord and IngestedMessage.
+    """
+    id: Optional[int] = Field(default=None, primary_key=True)
+    communication_id: str = Field(index=True, unique=True, nullable=False) # Unique ID for each communication
+    
+    # Ingestion & Preprocessing
+    source_type: str = Field(nullable=False) # 'chat', 'email', 'voice_transcript', 'video_transcript'
+    sender_id: str = Field(nullable=False) # Normalized sender identifier
+    recipient_id: str = Field(nullable=False) # Normalized recipient identifier
+    timestamp: Optional[datetime] = None # Original timestamp of the communication
+    subject: Optional[str] = None # For email/chat
+    text_content: Optional[str] = Field(default=None, sa_column_kwargs={"type": str}) # Full text content of the communication
+    raw_data_path: Optional[str] = None # Path to stored raw media/data (e.g., S3 URL)
+    processed_data_path: Optional[str] = None # Path to preprocessed media/data (e.g., S3 URL for transcripts, normalized audio/video)
+    ingested_at: datetime = Field(default_factory=datetime.utcnow)
+    status: str = Field(default="INGESTED") # E.g., INGESTED, PREPROCESSED, ANOMALY_DETECTED, CONTENT_ANALYZED, DEEPFAKE_AUTHENTICATED, FUSION_COMPLETED, THREAT_ALERTED, BLOCKED, REVIEWED
+
+    # Module 2: Contextual Anomaly Detection
+    contextual_anomaly_score: Optional[float] = None
+    contextual_anomalies_detected: Optional[str] = Field(default=None, sa_column_kwargs={"type": json.dumps}) # JSON string of list of anomalies
+    topic_drift_score: Optional[float] = None
+    topic_drift_anomalies: Optional[str] = Field(default=None, sa_column_kwargs={"type": json.dumps}) # JSON string of list of anomalies
+    
+    # Module 3: Content Analysis
+    sentiment_score: Optional[float] = None
+    sentiment_label: Optional[str] = None # e.g., POSITIVE, NEGATIVE, NEUTRAL
+    recognized_intent: Optional[str] = None
+    intent_confidence: Optional[float] = None
+    extracted_entities: Optional[str] = Field(default=None, sa_column_kwargs={"type": json.dumps}) # JSON string of list of entities
+    llm_analysis_score: Optional[float] = None # Score for LLM's assessment (e.g., probability of AI generation, content risk)
+    llm_analysis_summary: Optional[str] = Field(default=None, sa_column_kwargs={"type": str}) # LLM's summary or key findings
+
+    # Module 4: Deepfake Authentication
+    image_deepfake_score: Optional[float] = None
+    image_deepfake_artifacts: Optional[str] = Field(default=None, sa_column_kwargs={"type": json.dumps}) # JSON string of detected image artifacts
+    voice_deepfake_score: Optional[float] = None
+    voice_deepfake_artifacts: Optional[str] = Field(default=None, sa_column_kwargs={"type": json.dumps}) # JSON string of detected voice artifacts
+    video_deepfake_score: Optional[float] = None
+    video_deepfake_artifacts: Optional[str] = Field(default=None, sa_column_kwargs={"type": json.dumps}) # JSON string of detected video artifacts
+    is_deepfake: Optional[bool] = None # Overall fused deepfake status (True/False)
+    overall_deepfake_score: Optional[float] = None # Fused deepfake score
+    deepfake_fusion_artifacts: Optional[str] = Field(default=None, sa_column_kwargs={"type": json.dumps}) # JSON string of fused deepfake indicators
+
+    # Module 5: Fusion and Decision
+    overall_risk_score: Optional[float] = None
+    risk_level: str = Field(default="BENIGN") # e.g., BENIGN, LOW, MEDIUM, HIGH, CRITICAL (using constants)
+    detected_threats: Optional[str] = Field(default=None, sa_column_kwargs={"type": json.dumps}) # JSON string of all specific threats found (e.g., ["PHISHING", "DEEPFAKE_VOICE"])
+    decision: str = Field(default="NO_ACTION") # e.g., BLOCK_COMMUNICATION, GENERATE_ALERT, MONITOR_COMMUNICATION, NO_ACTION (using constants)
+    fusion_details: Optional[str] = Field(default=None, sa_column_kwargs={"type": json.dumps}) # JSON string of detailed fusion logic/scores
+    processed_at: datetime = Field(default_factory=datetime.utcnow) # When final decision was made
+
+    # Module 6: Response and SOAR Integration
+    soar_incident_id: Optional[str] = None # ID from SOAR system if integrated
+    counter_response: Optional[str] = None # Text of the counter-engagement response, if any
+
+    # Module 7: Human Review and Feedback
+    human_review_status: str = Field(default="PENDING_REVIEW") # e.g., PENDING_REVIEW, REVIEWED
+    is_true_positive: Optional[bool] = None # True if correctly flagged by system, False if false positive
+    correct_risk_level: Optional[str] = None # Human-assigned correct risk level
+    correct_intent: Optional[str] = None # Human-assigned correct intent
+    correct_deepfake_status: Optional[bool] = None # Human-assigned correct deepfake status
+    review_notes: Optional[str] = None
+    reviewed_at: Optional[datetime] = None
+
+    # Audit timestamps
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_at: datetime = Field(default_factory=datetime.utcnow, sa_column_kwargs={"onupdate": datetime.utcnow})
+
+    class Config:
+        json_encoders = {datetime: lambda dt: dt.isoformat()} # For Pydantic serialization
+
+    def __repr__(self):
+        return f"<CommunicationRecord(id={self.id}, communication_id='{self.communication_id}', type='{self.source_type}', status='{self.status}', risk='{self.risk_level}')>"

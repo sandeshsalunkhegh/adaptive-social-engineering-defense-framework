@@ -1,0 +1,53 @@
+# src/utils/constants.py
+
+# Event Bus Topics
+TOPIC_INGESTION = "ingestion_events"
+TOPIC_PREPROCESSED = "preprocessed_data"
+TOPIC_ANOMALY_DETECTED = "anomaly_detected_events"
+TOPIC_CONTENT_ANALYSIS = "content_analysis_results"
+TOPIC_DEEPFAKE_AUTH_RESULTS = "deepfake_auth_results"
+TOPIC_FUSION_DECISION = "fusion_decision_events"
+TOPIC_THREAT_ALERTS = "threat_alerts"
+
+# New Topics for MLOps Feedback Loop
+TOPIC_HUMAN_FEEDBACK = "human_feedback_events" # For human review submissions
+TOPIC_RETRAINING_TRIGGERS = "retraining_trigger_events" # To initiate model retraining
+TOPIC_MODEL_UPDATES = "model_update_events" # To notify services of new model versions
+TOPIC_SYSTEM_METRICS = "system_metrics_events" # For publishing performance and health metrics
+
+# Message Types (for internal message structure)
+MESSAGE_TYPE_CHAT = "chat_message"
+MESSAGE_TYPE_EMAIL = "email_message"
+MESSAGE_TYPE_VOICE = "voice_data"
+MESSAGE_TYPE_VIDEO = "video_data"
+
+# Anomaly Types
+ANOMALY_TYPE_BASELINE_DEVIATION = "baseline_deviation"
+ANOMALY_TYPE_TOPIC_DRIFT = "topic_drift"
+ANOMALY_TYPE_BEHAVIORAL = "behavioral_anomaly" # Added for potential future use
+
+# Threat Levels
+THREAT_LEVEL_CRITICAL = "CRITICAL"
+THREAT_LEVEL_HIGH = "HIGH"
+THREAT_LEVEL_MEDIUM = "MEDIUM"
+THREAT_LEVEL_LOW = "LOW"
+THREAT_LEVEL_BENIGN = "BENIGN"
+THREAT_LEVEL_UNKNOWN = "UNKNOWN" # Added for initial or undecided states
+
+# Decision Outcomes
+DECISION_BLOCK = "block_communication"
+DECISION_ALERT = "generate_alert"
+DECISION_MONITOR = "monitor_communication" # Clarified name
+DECISION_NONE = "no_action"
+
+# System Statuses
+STATUS_OPERATIONAL = "operational"
+STATUS_DEGRADED = "degraded"
+STATUS_OFFLINE = "offline"
+STATUS_REVIEWED = "REVIEWED" # For human review status of a communication
+STATUS_PENDING = "PENDING" # For items awaiting processing or review
+
+# File extensions
+EXT_AUDIO = [".mp3", ".wav", ".flac", ".aac"] # Added .aac
+EXT_VIDEO = [".mp4", ".avi", ".mov", ".mkv"] # Added .mkv
+EXT_IMAGE = [".jpg", ".png", ".jpeg", ".gif", ".bmp"] # Added .gif, .bmp

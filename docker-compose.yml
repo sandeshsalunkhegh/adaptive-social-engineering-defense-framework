@@ -1,0 +1,118 @@
+# docker-compose.yml (No changes needed, already suitable for Ubuntu-based hosts)
+version: '3.8'
+
+services:
+  # Kafka Broker (Kafka requires Zookeeper)
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    hostname: zookeeper
+    container_name: zookeeper
+    ports:
+      - "2181:2181"
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    healthcheck:
+      test: ["CMD", "sh", "-c", "nc -z localhost 2181"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    hostname: kafka
+    container_name: kafka
+    ports:
+      - "9092:9092"
+      - "9093:9093" # For inter-broker communication / external access if needed
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: 'zookeeper:2181'
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: 'PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT'
+      KAFKA_ADVERTISED_LISTENERS: 'PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092'
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-topics --bootstrap-server localhost:9092 --list"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+
+  # PostgreSQL Database
+  db:
+    image: postgres:13-alpine
+    hostname: db
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: ase_db
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d ase_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Our main application orchestrator service
+  ase_orchestrator:
+    build:
+      context: .
+      dockerfile: Dockerfile # Refers to the Dockerfile in the current directory
+    container_name: ase_orchestrator
+    ports:
+      - "8000:8000"
+      - "5000:5000"
+      - "5001:5001"
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      APP_NAME: ${APP_NAME:-ASE_Framework}
+
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092 # Internal Docker network address for Kafka
+      KAFKA_CONSUMER_GROUP_ID: ${KAFKA_CONSUMER_GROUP_ID:-ase_processing_group}
+      KAFKA_AUTO_OFFSET_RESET: ${KAFKA_AUTO_OFFSET_RESET:-earliest}
+      KAFKA_ENABLE_AUTO_COMMIT: ${KAFKA_ENABLE_AUTO_COMMIT:-True}
+      KAFKA_AUTO_COMMIT_INTERVAL_MS: ${KAFKA_AUTO_COMMIT_INTERVAL_MS:-5000}
+
+      DATABASE_URL: postgresql://user:password@db:5432/ase_db # Internal Docker network address for DB
+
+      EMAIL_API_KEY: ${EMAIL_API_KEY}
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL}
+      SIEM_API_ENDPOINT: ${SIEM_API_ENDPOINT}
+      EXTERNAL_CHAT_WEBHOOK_URL: ${EXTERNAL_CHAT_WEBHOOK_URL}
+
+      ENABLE_COUNTER_ENGAGEMENT: ${ENABLE_COUNTER_ENGAGEMENT:-0}
+      ENABLE_EXTERNAL_CHAT_INTEGRATION: ${ENABLE_EXTERNAL_CHAT_INTEGRATION:-0}
+      ENABLE_EMAIL_NOTIFICATIONS: ${ENABLE_EMAIL_NOTIFICATIONS:-0}
+      ENABLE_SLACK_NOTIFICATIONS: ${ENABLE_SLACK_NOTIFICATIONS:-0}
+      ENABLE_SIEM_INTEGRATION: ${ENABLE_SIEM_INTEGRATION:-0}
+
+      BASELINE_HISTORY_DAYS: ${BASELINE_HISTORY_DAYS:-30}
+
+      DASHBOARD_API_HOST: 0.0.0.0
+      DASHBOARD_API_PORT: 5000
+      HUMAN_REVIEW_API_HOST: 0.0.0.0
+      HUMAN_REVIEW_API_PORT: 5001
+
+      # OPENAI_API_KEY: ${OPENAI_API_KEY}
+      # HUGGINGFACE_API_TOKEN: ${HUGGINGFACE_API_TOKEN}
+    volumes:
+      - ./src:/app/src
+      - ./models:/app/models
+      - ./data:/app/data
+    command: uvicorn src.main:orchestrator_app --host 0.0.0.0 --port 8000 --reload
+    depends_on:
+      db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+volumes:
+  pg_data:
+  zookeeper_data:
+  kafka_data:
