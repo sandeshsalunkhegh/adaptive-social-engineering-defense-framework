@@ -1,6 +1,6 @@
 # src/module1_ingestion/chat_ingestor.py
 from src.utils.logger import get_logger
-from src.event_bus.producer import kafka_producer # Import the instance
+from src.event_bus.producer import event_producer # Import the instance
 from src.utils.constants import TOPIC_INGESTION
 from src.utils.exceptions import EventBusError
 from datetime import datetime
@@ -37,7 +37,7 @@ class ChatIngestor:
             }
 
             try:
-                await kafka_producer.publish(TOPIC_INGESTION, {
+                await event_producer.publish(TOPIC_INGESTION, {
                     "event_type": "NEW_COMMUNICATION_RAW",
                     "data": chat_data
                 }, key=comm_id) # Add a key for message ordering/partitioning

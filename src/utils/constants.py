@@ -15,11 +15,29 @@ TOPIC_RETRAINING_TRIGGERS = "retraining_trigger_events" # To initiate model retr
 TOPIC_MODEL_UPDATES = "model_update_events" # To notify services of new model versions
 TOPIC_SYSTEM_METRICS = "system_metrics_events" # For publishing performance and health metrics
 
+# Additional topics referenced in the codebase
+TOPIC_RAW_COMMUNICATIONS = "raw-communications"
+TOPIC_PREPROCESSED_COMMUNICATIONS = "preprocessed-communications"
+TOPIC_PROCESSED_MEDIA_COMMUNICATIONS = "processed-media-communications"
+TOPIC_PROCESSED_TEXT_COMMUNICATIONS = "processed-text-communications"
+TOPIC_ANALYSIS_RESULTS = "analysis-results"
+TOPIC_FUSED_DEEPFAKE_RESULTS = "fused-deepfake-results"
+TOPIC_ALERTS = "alerts"
+TOPIC_RESPONSE_ACTIONS = "response-actions"
+
 # Message Types (for internal message structure)
 MESSAGE_TYPE_CHAT = "chat_message"
 MESSAGE_TYPE_EMAIL = "email_message"
 MESSAGE_TYPE_VOICE = "voice_data"
 MESSAGE_TYPE_VIDEO = "video_data"
+
+# Communication Types
+COMM_TYPE_VIDEO = "video"
+COMM_TYPE_VOICE = "voice"
+COMM_TYPE_IMAGE = "image"
+COMM_TYPE_EMAIL = "email"
+COMM_TYPE_CHAT = "chat"
+COMM_TYPE_DOCUMENT = "document"
 
 # Anomaly Types
 ANOMALY_TYPE_BASELINE_DEVIATION = "baseline_deviation"
@@ -46,6 +64,16 @@ STATUS_DEGRADED = "degraded"
 STATUS_OFFLINE = "offline"
 STATUS_REVIEWED = "REVIEWED" # For human review status of a communication
 STATUS_PENDING = "PENDING" # For items awaiting processing or review
+
+# Processing Statuses
+STATUS_INGESTED = "INGESTED"
+STATUS_PREPROCESSED = "PREPROCESSED"
+STATUS_ANALYZING = "ANALYZING"
+STATUS_ANALYZED = "ANALYZED"
+STATUS_ERROR = "ERROR"
+STATUS_ALERTED = "ALERTED"
+STATUS_SOAR_INTEGRATED = "SOAR_INTEGRATED"
+STATUS_COUNTER_ENGAGED = "COUNTER_ENGAGED"
 
 # File extensions
 EXT_AUDIO = [".mp3", ".wav", ".flac", ".aac"] # Added .aac

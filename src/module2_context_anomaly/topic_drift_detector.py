@@ -10,7 +10,7 @@ import joblib # For saving/loading models
 
 from src.utils.logger import get_logger
 from src.event_bus.consumer import KafkaConsumer
-from src.event_bus.producer import kafka_producer
+from src.event_bus.producer import event_producer
 from src.database.connection_manager import get_session
 from src.database.crud_operations import update_ingested_message
 from src.utils.constants import TOPIC_PROCESSED_TEXT_COMMUNICATIONS, TOPIC_ANOMALY_DETECTED
@@ -119,7 +119,7 @@ class TopicDriftDetector:
                 })
             logger.info(f"[{comm_id}] Topic Drift Score: {score:.4f}, Anomalies: {anomalies}")
 
-            await kafka_producer.publish(TOPIC_ANOMALY_DETECTED, { # Publish to context_anomaly_results queue
+            await event_producer.publish(TOPIC_ANOMALY_DETECTED, { # Publish to context_anomaly_results queue
                 "event_type": "TOPIC_DRIFT_DETECTED",
                 "communication_id": comm_id,
                 "contextual_anomaly_score": score, # Re-use contextual_anomaly_score field for simplicity in next module
@@ -166,7 +166,7 @@ if __name__ == "__main__":
         detector = TopicDriftDetector()
         try:
             # Ensure producer is connected if it's used in standalone tests
-            await kafka_producer.connect()
+            await event_producer.connect()
             await detector.start()
 
             logger.info("TopicDriftDetector running. Press Ctrl+C to stop.")
@@ -178,6 +178,6 @@ if __name__ == "__main__":
             logger.error(f"TopicDriftDetector crashed unexpectedly: {e}", exc_info=True)
         finally:
             await detector.stop()
-            await kafka_producer.disconnect() # Disconnect producer if it was connected
+            await event_producer.disconnect() # Disconnect producer if it was connected
 
     asyncio.run(main())

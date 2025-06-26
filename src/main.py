@@ -1,7 +1,7 @@
 # src/main.py
 import asyncio
 from contextlib import asynccontextmanager
-from typing import List, Dict, Any, Callable, Awaitable
+from typing import List, Dict, Any, Callable, Awaitable, Optional
 
 # FastAPI for the Dashboard API
 from fastapi import FastAPI
@@ -31,26 +31,28 @@ from src.dashboard_app.api import app as dashboard_fastapi_app
 
 # Import handlers for each module's consumer
 # These handlers will be async functions that process messages from Kafka
-from src.module1_ingestion.preprocessor import handle_raw_communication
-from src.module2_context_anomaly.anomaly_detector import handle_preprocessed_communication_for_context_anomaly
-from src.module2_context_anomaly.topic_drift_detector import handle_preprocessed_communication_for_topic_drift
-from src.module3_content_analysis.llm_analyzer import handle_context_anomaly_results_for_llm
-from src.module3_content_analysis.sentiment_analyzer import handle_content_analysis_for_sentiment
-from src.module3_content_analysis.intent_recognizer import handle_content_analysis_for_intent
-from src.module4_deepfake_auth.image_authenticator import handle_preprocessed_communication_for_image_deepfake
-from src.module4_deepfake_auth.voice_authenticator import handle_preprocessed_communication_for_voice_deepfake
-from src.module4_deepfake_auth.video_authenticator import handle_preprocessed_communication_for_video_deepfake
-from src.module4_deepfake_auth.multimodal_fusion import handle_deepfake_module_results_for_fusion
-from src.module5_decision_engine.fusion_engine import handle_all_analysis_results_for_fusion
-from src.module5_decision_engine.decision_maker import handle_fusion_decisions_for_final_action
-from src.module6_response_soar.alert_manager import handle_fusion_decisions_for_alerting
-from src.module6_response_soar.communication_blocker import handle_fusion_decisions_for_blocking
-from src.module6_response_soar.user_notifier import handle_soar_alerts_for_user_notification
-from src.module6_response_soar.soar_integrator import handle_soar_alerts_for_integration
-from src.module6_response_soar.counter_engagement_agent import handle_soar_alerts_for_counter_engagement
-from src.module7_feedback_mlops.data_annotator import handle_fusion_decisions_for_annotation
-from src.module7_feedback_mlops.model_retrainer import handle_feedback_for_retraining # triggered by human review
-from src.module7_feedback_mlops.performance_monitor import handle_fusion_decisions_for_monitoring # triggered by final decision
+from src.handlers import (
+    handle_raw_communication,
+    handle_preprocessed_communication_for_context_anomaly,
+    handle_preprocessed_communication_for_topic_drift,
+    handle_context_anomaly_results_for_llm,
+    handle_content_analysis_for_sentiment,
+    handle_content_analysis_for_intent,
+    handle_preprocessed_communication_for_image_deepfake,
+    handle_preprocessed_communication_for_voice_deepfake,
+    handle_preprocessed_communication_for_video_deepfake,
+    handle_deepfake_module_results_for_fusion,
+    handle_all_analysis_results_for_fusion,
+    handle_fusion_decisions_for_final_action,
+    handle_fusion_decisions_for_alerting,
+    handle_fusion_decisions_for_blocking,
+    handle_soar_alerts_for_user_notification,
+    handle_soar_alerts_for_integration,
+    handle_soar_alerts_for_counter_engagement,
+    handle_fusion_decisions_for_annotation,
+    handle_feedback_for_retraining,
+    handle_fusion_decisions_for_monitoring
+)
 
 # Add BaselineGenerator directly here, as it's not a continuous consumer.
 from src.module2_context_anomaly.baseline_generator import BaselineGenerator

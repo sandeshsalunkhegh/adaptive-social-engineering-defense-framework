@@ -4,7 +4,7 @@ import asyncio
 
 from src.utils.logger import get_logger
 from src.event_bus.consumer import KafkaConsumer
-from src.event_bus.producer import kafka_producer
+from src.event_bus.producer import event_producer
 from src.database.connection_manager import get_session
 from src.database.crud_operations import get_ingested_message, update_ingested_message
 from src.database.models import CommunicationRecord # Import the model for type hinting
@@ -38,7 +38,7 @@ class DecisionMaker:
         }
         
         try:
-            await kafka_producer.publish(TOPIC_ALERTS, alert_message_data, key=comm_id)
+            await event_producer.publish(TOPIC_ALERTS, alert_message_data, key=comm_id)
             logger.critical(f"🚨 ALERT PUBLISHED to {TOPIC_ALERTS} for Communication ID: {comm_id} (Risk: {risk_level})")
         except EventBusError as e:
             logger.error(f"Failed to publish alert for {comm_id}: {e}", exc_info=True)

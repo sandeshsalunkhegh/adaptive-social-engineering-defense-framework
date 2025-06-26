@@ -2,6 +2,7 @@
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import declarative_base # For declarative models
 from typing import AsyncGenerator
+from sqlmodel import SQLModel
 
 from src.config.settings import settings
 from src.utils.logger import get_logger

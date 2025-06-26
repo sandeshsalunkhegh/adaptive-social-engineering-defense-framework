@@ -7,7 +7,7 @@ from transformers.pipelines.base import PipelineException
 
 from src.utils.logger import get_logger
 from src.event_bus.consumer import KafkaConsumer
-from src.event_bus.producer import kafka_producer
+from src.event_bus.producer import event_producer
 from src.database.connection_manager import get_session
 from src.database.crud_operations import update_ingested_message
 from src.utils.constants import TOPIC_PROCESSED_TEXT_COMMUNICATIONS, TOPIC_CONTENT_ANALYSIS_RESULTS
@@ -154,7 +154,7 @@ class IntentRecognizer:
                 })
             logger.info(f"[{comm_id}] DB Updated - Intent: {intent} (Conf: {confidence:.2f}), Entities: {len(entities)}")
 
-            await kafka_producer.publish(TOPIC_CONTENT_ANALYSIS_RESULTS, {
+            await event_producer.publish(TOPIC_CONTENT_ANALYSIS_RESULTS, {
                 "event_type": "INTENT_RECOGNITION_COMPLETED",
                 "communication_id": comm_id,
                 "recognized_intent": intent,
@@ -199,7 +199,7 @@ if __name__ == "__main__":
     async def main():
         recognizer = IntentRecognizer()
         try:
-            await kafka_producer.connect() # Connect producer for standalone testing
+            await event_producer.connect() # Connect producer for standalone testing
             await recognizer.start()
             logger.info("IntentRecognizer running. Press Ctrl+C to stop.")
             while True:
@@ -210,6 +210,6 @@ if __name__ == "__main__":
             logger.error(f"IntentRecognizer crashed: {e}", exc_info=True)
         finally:
             await recognizer.stop()
-            await kafka_producer.disconnect() # Disconnect producer
+            await event_producer.disconnect() # Disconnect producer
 
     asyncio.run(main())

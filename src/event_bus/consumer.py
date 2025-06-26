@@ -1,4 +1,5 @@
 # src/event_bus/consumer.py
+import json
 from typing import Any, Dict, Callable, Optional, List
 import asyncio
 from aiokafka import AIOKafkaConsumer

@@ -2,6 +2,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from typing import List, Optional, Dict, Any
+from datetime import datetime
 import json # For JSON string conversion
 
 from src.database.models import CommunicationRecord, ThreatEvent # Import the consolidated model
@@ -38,6 +39,9 @@ async def get_communication_record(session: AsyncSession, communication_id: str)
     result = await session.execute(statement)
     return result.scalar_one_or_none()
 
+# Alias for backward compatibility
+get_ingested_message = get_communication_record
+
 async def update_communication_record(session: AsyncSession, communication_id: str, updates: Dict[str, Any]) -> Optional[CommunicationRecord]:
     """
     Updates specific fields of an existing communication record.
@@ -67,6 +71,9 @@ async def update_communication_record(session: AsyncSession, communication_id: s
     await session.refresh(record)
     logger.info(f"Updated communication record {communication_id} with: {updates.keys()}")
     return record
+
+# Alias for backward compatibility
+update_ingested_message = update_communication_record
 
 async def delete_communication_record(session: AsyncSession, communication_id: str) -> bool:
     """Deletes a communication record by its communication_id."""

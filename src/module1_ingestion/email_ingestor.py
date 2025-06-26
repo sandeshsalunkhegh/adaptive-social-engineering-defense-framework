@@ -1,7 +1,7 @@
 # src/module1_ingestion/email_ingestor.py
 from src.utils.logger import get_logger
 from src.config.settings import settings # Not strictly needed for this file, but kept for context if it were to fetch real emails
-from src.event_bus.producer import kafka_producer # Import the instance
+from src.event_bus.producer import event_producer # FIX: Use correct instance
 from src.utils.constants import TOPIC_INGESTION
 from src.utils.exceptions import EventBusError
 import hashlib # For creating a unique hash for communication_id
@@ -50,7 +50,7 @@ class EmailIngestor:
 
             try:
                 # Publish raw data to the 'raw_communications' queue
-                await kafka_producer.publish(TOPIC_INGESTION, {
+                await event_producer.publish(TOPIC_INGESTION, {
                     "event_type": "NEW_COMMUNICATION_RAW",
                     "data": email_data
                 }, key=comm_id) # Add a key for message ordering/partitioning

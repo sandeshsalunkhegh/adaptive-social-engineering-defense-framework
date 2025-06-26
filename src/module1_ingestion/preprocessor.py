@@ -7,7 +7,7 @@ import shutil # For moving files (simulating S3 upload)
 # Import custom modules
 from src.utils.logger import get_logger
 from src.event_bus.consumer import KafkaConsumer
-from src.event_bus.producer import kafka_producer
+from src.event_bus.producer import event_producer
 from src.database.connection_manager import get_session
 from src.database.crud_operations import get_ingested_message, update_ingested_message
 from src.utils.constants import (
@@ -120,7 +120,7 @@ class Preprocessor:
 
                 # Publish to next stage if a topic is determined
                 if next_topic:
-                    await kafka_producer.publish(next_topic, {
+                    await event_producer.publish(next_topic, {
                         "event_type": "MEDIA_FOR_ANALYSIS" if comm_type in [COMM_TYPE_VIDEO, COMM_TYPE_VOICE, COMM_TYPE_IMAGE] else "TEXT_FOR_ANALYSIS",
                         "communication_id": comm_id,
                         "comm_type": comm_type,
@@ -190,6 +190,98 @@ async def main():
         logger.error(f"Preprocessor crashed unexpectedly: {e}", exc_info=True)
         if preprocessor:
             await preprocessor.stop()
+
+async def handle_raw_communication(message: dict):
+    """
+    Handler function for raw communication messages from Kafka.
+    This is the entry point for preprocessing raw communications.
+    """
+    event_type = message.get("event_type")
+    comm_data = message.get("data")
+
+    if event_type != "NEW_COMMUNICATION_INGESTED" or not comm_data:
+        logger.warning(f"Preprocessor skipped unexpected event type or missing data: {message}")
+        return
+
+    comm_id = comm_data.get("communication_id")
+    raw_data_path = comm_data.get("raw_data_path")
+    comm_type = comm_data.get("comm_type")
+    metadata = comm_data.get("metadata", {})
+
+    if not comm_id or not comm_type:
+        logger.error(f"Missing essential fields in raw communication message: {message}. Skipping.")
+        return
+
+    logger.info(f"Preprocessor received communication ID: {comm_id}, Type: {comm_type}")
+
+    processed_media_path = None
+    update_status = STATUS_PREPROCESSED
+    error_reason = None
+    next_topic = None
+
+    try:
+        async for session in get_session():
+            record = await get_ingested_message(session, comm_id)
+            if not record:
+                logger.error(f"Communication record {comm_id} not found in DB for preprocessing. Skipping.")
+                raise DatabaseError(f"Record {comm_id} not found.")
+
+            # Example of content-type specific preprocessing
+            if comm_type in [COMM_TYPE_VIDEO, COMM_TYPE_VOICE, COMM_TYPE_IMAGE]:
+                if not raw_data_path:
+                    raise MediaProcessingError(f"Media path missing for {comm_type} communication: {comm_id}")
+                processed_media_path = await Preprocessor()._move_media_to_processed_storage(raw_data_path, comm_id)
+                next_topic = TOPIC_PROCESSED_MEDIA_COMMUNICATIONS
+            elif comm_type in [COMM_TYPE_EMAIL, COMM_TYPE_CHAT, COMM_TYPE_DOCUMENT]:
+                processed_media_path = raw_data_path
+                next_topic = TOPIC_ANALYSIS_RESULTS
+                logger.info(f"Text-based communication {comm_id} (Type: {comm_type}) preprocessed. No media movement needed.")
+            else:
+                logger.warning(f"Unsupported communication type '{comm_type}' for ID: {comm_id}. Marking as preprocessed but no further routing.")
+                next_topic = None
+
+            # Update DB record with processed_data_path and new status
+            await update_ingested_message(session, comm_id, {
+                "status": update_status,
+                "processed_data_path": processed_media_path
+            })
+            logger.info(f"Communication {comm_id} status updated to '{update_status}'.")
+
+            # Publish to next stage if a topic is determined
+            if next_topic:
+                await event_producer.publish(next_topic, {
+                    "event_type": "MEDIA_FOR_ANALYSIS" if comm_type in [COMM_TYPE_VIDEO, COMM_TYPE_VOICE, COMM_TYPE_IMAGE] else "TEXT_FOR_ANALYSIS",
+                    "communication_id": comm_id,
+                    "comm_type": comm_type,
+                    "media_path": processed_media_path,
+                    "metadata": metadata
+                }, key=comm_id.encode())
+                logger.info(f"Published communication {comm_id} to '{next_topic}' for further analysis.")
+
+    except (MediaProcessingError, DatabaseError, EventBusError) as e:
+        error_reason = str(e)
+        update_status = STATUS_ERROR
+        logger.error(f"Error during preprocessing for communication {comm_id}: {e}", exc_info=True)
+        try:
+            async for session in get_session():
+                await update_ingested_message(session, comm_id, {
+                    "status": STATUS_ERROR,
+                    "fusion_details": json.dumps({"error": error_reason, "stage": "preprocessor"})
+                })
+        except Exception as db_e:
+            logger.critical(f"Failed to update DB with ERROR status for {comm_id} after preprocessor failure: {db_e}", exc_info=True)
+    except Exception as e:
+        error_reason = f"Unhandled error: {type(e).__name__} - {e}"
+        update_status = STATUS_ERROR
+        logger.critical(f"Unhandled error in preprocessor for communication {comm_id}: {e}", exc_info=True)
+        try:
+            async for session in get_session():
+                await update_ingested_message(session, comm_id, {
+                    "status": STATUS_ERROR,
+                    "fusion_details": json.dumps({"error": error_reason, "stage": "preprocessor"})
+                })
+        except Exception as db_e:
+            logger.critical(f"Failed to update DB with ERROR status for {comm_id} after unhandled preprocessor failure: {db_e}", exc_info=True)
 
 if __name__ == "__main__":
     # To run this for testing:

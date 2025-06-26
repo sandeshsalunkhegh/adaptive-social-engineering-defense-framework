@@ -44,3 +44,5 @@ pytest-asyncio # For testing async code with pytest
 # Optional: MLOps/Data Versioning (if you integrate these tools)
 # mlflow # For experiment tracking, model versioning
 # dvc # For data version control
+
+asyncpg>=0.27.0

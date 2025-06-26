@@ -6,7 +6,7 @@ from collections import defaultdict
 
 from src.utils.logger import get_logger
 from src.event_bus.consumer import KafkaConsumer
-from src.event_bus.producer import kafka_producer
+from src.event_bus.producer import event_producer
 from src.database.connection_manager import get_session
 from src.database.crud_operations import get_ingested_message, update_ingested_message
 from src.database.models import CommunicationRecord # For type hinting
@@ -292,7 +292,7 @@ class FusionEngine:
 
         # 8. Publish Final Decision Event
         try:
-            await kafka_producer.publish(TOPIC_FUSED_DEEPFAKE_RESULTS, { # Renamed from "final_decision_results" to keep it consistent
+            await event_producer.publish(TOPIC_FUSED_DEEPFAKE_RESULTS, {
                 "event_type": "FINAL_RISK_ASSESSMENT_COMPLETED", # Event type for DecisionMaker
                 "communication_id": comm_id,
                 "overall_risk_score": overall_risk_score,

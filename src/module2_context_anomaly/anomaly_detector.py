@@ -8,7 +8,7 @@ import asyncio
 
 from src.utils.logger import get_logger
 from src.event_bus.consumer import KafkaConsumer
-from src.event_bus.producer import kafka_producer
+from src.event_bus.producer import event_producer
 from src.database.connection_manager import get_session
 from src.database.crud_operations import update_ingested_message
 from src.utils.constants import TOPIC_PROCESSED_TEXT_COMMUNICATIONS, TOPIC_ANOMALY_DETECTED, THREAT_LEVEL_LOW, THREAT_LEVEL_MEDIUM, THREAT_LEVEL_HIGH
@@ -132,7 +132,7 @@ class ContextAnomalyDetector:
             logger.info(f"[{comm_id}] Contextual anomaly score: {contextual_anomaly_score:.4f}, anomalies: {detected_anomalies}")
 
             # Publish result to the next queue (e.g., for Fusion & Decision Engine)
-            await kafka_producer.publish(TOPIC_ANOMALY_DETECTED, {
+            await event_producer.publish(TOPIC_ANOMALY_DETECTED, {
                 "event_type": "CONTEXT_ANOMALY_DETECTED",
                 "communication_id": comm_id,
                 "contextual_anomaly_score": contextual_anomaly_score,
@@ -153,6 +153,13 @@ class ContextAnomalyDetector:
             logger.error(f"[{comm_id}] An unexpected error occurred during anomaly detection: {e}", exc_info=True)
             raise AnomalyDetectionError(f"Unexpected error during anomaly detection for {comm_id}", original_exception=e)
 
+    async def handle_preprocessed_communication_for_context_anomaly(self, message: dict):
+        """
+        Handler function for preprocessed communication messages for context anomaly detection.
+        """
+        logger.info(f"Context anomaly detector received message: {message.get('event_type', 'unknown')}")
+        # Placeholder implementation - would contain the actual anomaly detection logic
+        pass
 
     async def start(self):
         """Starts the anomaly detector, connecting to the event bus and consuming messages."""
@@ -184,7 +191,7 @@ if __name__ == "__main__":
         detector = ContextAnomalyDetector()
         try:
             # Ensure producer is connected if it's used in standalone tests
-            await kafka_producer.connect()
+            await event_producer.connect()
             await detector.start()
 
             logger.info("ContextAnomalyDetector running. Press Ctrl+C to stop.")
@@ -196,6 +203,6 @@ if __name__ == "__main__":
             logger.error(f"ContextAnomalyDetector crashed: {e}", exc_info=True)
         finally:
             await detector.stop()
-            await kafka_producer.disconnect() # Disconnect producer if it was connected
+            await event_producer.disconnect() # Disconnect producer if it was connected
 
     asyncio.run(main())

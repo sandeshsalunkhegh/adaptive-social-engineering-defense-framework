@@ -7,7 +7,7 @@ import asyncio # For async operations
 # Import custom modules
 from src.utils.logger import get_logger
 from src.event_bus.consumer import KafkaConsumer
-from src.event_bus.producer import kafka_producer
+from src.event_bus.producer import event_producer
 from src.database.connection_manager import get_session
 from src.database.crud_operations import update_ingested_message
 from src.utils.constants import TOPIC_PROCESSED_MEDIA_COMMUNICATIONS, TOPIC_DEEPFAKE_AUTH_RESULTS
@@ -255,7 +255,7 @@ class ImageAuthenticator:
             raise DatabaseError(f"Failed to update DB for image deepfake results: {comm_id}", original_exception=e)
 
         try:
-            await kafka_producer.publish(TOPIC_DEEPFAKE_AUTH_RESULTS, {
+            await event_producer.publish(TOPIC_DEEPFAKE_AUTH_RESULTS, {
                 "event_type": "DEEPFAKE_AUTHENTICATION_COMPLETED",
                 "communication_id": comm_id,
                 "media_type": "image",

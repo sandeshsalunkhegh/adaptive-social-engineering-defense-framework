@@ -5,7 +5,7 @@ import asyncio
 
 from src.utils.logger import get_logger
 from src.event_bus.consumer import KafkaConsumer
-from src.event_bus.producer import kafka_producer
+from src.event_bus.producer import event_producer
 from src.database.connection_manager import get_session
 from src.database.crud_operations import get_ingested_message, update_ingested_message
 from src.database.models import CommunicationRecord
@@ -39,7 +39,7 @@ class CommunicationBlocker:
             async for session in get_session():
                 await update_ingested_message(session, comm_id, {"status": STATUS_BLOCKED_EMAIL})
             logger.info(f"Email {comm_id} marked as {STATUS_BLOCKED_EMAIL} in DB.")
-            await kafka_producer.publish(TOPIC_RESPONSE_ACTIONS, {
+            await event_producer.publish(TOPIC_RESPONSE_ACTIONS, {
                 "event_type": "COMMUNICATION_BLOCKED",
                 "communication_id": comm_id,
                 "action_type": "EMAIL_BLOCK",
@@ -58,7 +58,7 @@ class CommunicationBlocker:
             async for session in get_session():
                 await update_ingested_message(session, comm_id, {"status": STATUS_BLOCKED_CHAT})
             logger.info(f"Chat message {comm_id} marked as {STATUS_BLOCKED_CHAT} in DB.")
-            await kafka_producer.publish(TOPIC_RESPONSE_ACTIONS, {
+            await event_producer.publish(TOPIC_RESPONSE_ACTIONS, {
                 "event_type": "COMMUNICATION_BLOCKED",
                 "communication_id": comm_id,
                 "action_type": "CHAT_BLOCK",
@@ -77,7 +77,7 @@ class CommunicationBlocker:
             async for session in get_session():
                 await update_ingested_message(session, comm_id, {"status": STATUS_TERMINATED_CALL})
             logger.info(f"Call {comm_id} marked as {STATUS_TERMINATED_CALL} in DB.")
-            await kafka_producer.publish(TOPIC_RESPONSE_ACTIONS, {
+            await event_producer.publish(TOPIC_RESPONSE_ACTIONS, {
                 "event_type": "COMMUNICATION_BLOCKED",
                 "communication_id": comm_id,
                 "action_type": "CALL_TERMINATION",

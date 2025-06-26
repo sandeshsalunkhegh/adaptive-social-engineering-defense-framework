@@ -1,6 +1,6 @@
 # src/module1_ingestion/voice_video_ingestor.py
 from src.utils.logger import get_logger
-from src.event_bus.producer import kafka_producer # Import the instance
+from src.event_bus.producer import event_producer # Import the instance
 from src.utils.constants import TOPIC_INGESTION
 from src.utils.exceptions import EventBusError, IngestionError
 from datetime import datetime
@@ -49,7 +49,7 @@ class VoiceVideoIngestor:
         }
 
         try:
-            await kafka_producer.publish(TOPIC_INGESTION, {
+            await event_producer.publish(TOPIC_INGESTION, {
                 "event_type": "NEW_COMMUNICATION_RAW",
                 "data": file_data
             }, key=comm_id) # Add a key for message ordering/partitioning
@@ -80,7 +80,7 @@ class VoiceVideoIngestor:
             "chunk_data_base64": base64.b64encode(stream_data_chunk).decode('utf-8') # Or store to temp storage
         }
         try:
-            await kafka_producer.publish(TOPIC_INGESTION, {
+            await event_producer.publish(TOPIC_INGESTION, {
                 "event_type": "NEW_COMMUNICATION_STREAM_CHUNK",
                 "data": stream_data
             }, key=temp_comm_id)
@@ -94,7 +94,7 @@ if __name__ == "__main__":
     async def main():
         ingestor = VoiceVideoIngestor()
         # Ensure the producer is connected if you run this standalone
-        await kafka_producer.connect()
+        await event_producer.connect()
 
         # Create a dummy file for testing
         dummy_file_path = "test_audio.wav"
@@ -115,7 +115,7 @@ if __name__ == "__main__":
         except Exception as e:
             logger.error(f"An unexpected error occurred during test: {e}", exc_info=True)
         finally:
-            await kafka_producer.disconnect()
+            await event_producer.disconnect()
             if os.path.exists(dummy_file_path):
                 os.remove(dummy_file_path)
                 logger.info(f"Cleaned up dummy file: {dummy_file_path}")
