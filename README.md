@@ -40,7 +40,7 @@ The Adaptive Social Engineering Defense Framework is a real-time, AI-driven syst
 ### 1. Clone and Setup
 
 ```bash
-git clone https://github.com/your-username/Adaptive-Social-Engineering-Defense-Framework.git
+git clone https://github.com/sandeshsalunkhegh/Adaptive-Social-Engineering-Defense-Framework.git
 cd Adaptive-Social-Engineering-Defense-Framework
 
 # Run the setup script to initialize the project
@@ -347,8 +347,4 @@ export DEBUG_MODE="true"
 # Run tests with verbose output
 python3 tests/run_tests.py --verbose
 ```
-
-## 📄 License
-
-[Add your license information here]
 
