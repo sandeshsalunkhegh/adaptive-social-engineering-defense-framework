@@ -11,7 +11,13 @@ from src.event_bus.consumer import KafkaConsumer
 from src.event_bus.producer import event_producer
 from src.database.connection_manager import get_session
 from src.database.crud_operations import update_ingested_message
-from src.utils.constants import TOPIC_PROCESSED_TEXT_COMMUNICATIONS, TOPIC_ANOMALY_DETECTED, THREAT_LEVEL_LOW, THREAT_LEVEL_MEDIUM, THREAT_LEVEL_HIGH
+from src.utils.constants import (
+    TOPIC_PROCESSED_TEXT_COMMUNICATIONS,
+    TOPIC_ANALYSIS_RESULTS,
+    THREAT_LEVEL_LOW,
+    THREAT_LEVEL_MEDIUM,
+    THREAT_LEVEL_HIGH,
+)
 from src.utils.exceptions import AnomalyDetectionError, DatabaseError, EventBusError, ModelLoadingError
 
 logger = get_logger(__name__)
@@ -110,8 +116,8 @@ class ContextAnomalyDetector:
     async def process_communication(self, message: dict):
         """Callback function to process incoming communications asynchronously."""
         event_type = message.get("event_type")
-        comm_data = message.get("data")
-        comm_id = comm_data.get("communication_id")
+        comm_data = message.get("data") or message
+        comm_id = message.get("communication_id") or comm_data.get("communication_id")
 
         if event_type != "TEXT_FOR_ANALYSIS" or not comm_data:
             logger.warning(f"[{comm_id}] AnomalyDetector received unexpected event type or missing data: {message}. Skipping.")
@@ -131,14 +137,20 @@ class ContextAnomalyDetector:
                 })
             logger.info(f"[{comm_id}] Contextual anomaly score: {contextual_anomaly_score:.4f}, anomalies: {detected_anomalies}")
 
-            # Publish result to the next queue (e.g., for Fusion & Decision Engine)
-            await event_producer.publish(TOPIC_ANOMALY_DETECTED, {
-                "event_type": "CONTEXT_ANOMALY_DETECTED",
+            # Publish result in the canonical analysis stream for fusion.
+            await event_producer.publish(TOPIC_ANALYSIS_RESULTS, {
+                "event_type": "CONTEXT_ANOMALY_RESULT",
                 "communication_id": comm_id,
+                "data": {
+                    "communication_id": comm_id,
+                    "contextual_anomaly_score": contextual_anomaly_score,
+                    "detected_anomalies": detected_anomalies,
+                },
+                # Compatibility top-level fields retained for older consumers.
                 "contextual_anomaly_score": contextual_anomaly_score,
-                "detected_anomalies": detected_anomalies
+                "detected_anomalies": detected_anomalies,
             }, key=comm_id)
-            logger.debug(f"[{comm_id}] Published context anomaly results to '{TOPIC_ANOMALY_DETECTED}'.")
+            logger.debug(f"[{comm_id}] Published context anomaly results to '{TOPIC_ANALYSIS_RESULTS}'.")
 
         except ModelLoadingError as e:
             logger.error(f"[{comm_id}] Anomaly detection skipped due to missing/corrupted baselines: {e}")
@@ -166,9 +178,16 @@ class ContextAnomalyDetector:
         logger.info("ContextAnomalyDetector starting...")
         self.consumer = KafkaConsumer()
         self.consumer_task = asyncio.create_task(
-            self.consumer.consume(TOPIC_PROCESSED_TEXT_COMMUNICATIONS, "context_anomaly_group", self.process_communication)
+            self.consumer.consume(
+                [TOPIC_PROCESSED_TEXT_COMMUNICATIONS, TOPIC_ANALYSIS_RESULTS],
+                "context_anomaly_group",
+                self.process_communication
+            )
         )
-        logger.info(f"ContextAnomalyDetector started, listening for messages on topic '{TOPIC_PROCESSED_TEXT_COMMUNICATIONS}'.")
+        logger.info(
+            "ContextAnomalyDetector started, listening for messages on topics "
+            f"'{TOPIC_PROCESSED_TEXT_COMMUNICATIONS}' and '{TOPIC_ANALYSIS_RESULTS}'."
+        )
 
     async def stop(self):
         """Stops the anomaly detector gracefully."""

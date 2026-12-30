@@ -13,7 +13,7 @@ from src.event_bus.consumer import KafkaConsumer
 from src.event_bus.producer import event_producer
 from src.database.connection_manager import get_session
 from src.database.crud_operations import update_ingested_message
-from src.utils.constants import TOPIC_PROCESSED_TEXT_COMMUNICATIONS, TOPIC_ANOMALY_DETECTED
+from src.utils.constants import TOPIC_PROCESSED_TEXT_COMMUNICATIONS, TOPIC_ANALYSIS_RESULTS
 from src.utils.exceptions import AnomalyDetectionError, DatabaseError, EventBusError, ModelLoadingError
 
 logger = get_logger(__name__)
@@ -49,8 +49,8 @@ class TopicDriftDetector:
     async def detect_topic_drift(self, message: dict):
         """Callback to detect topic drift in incoming communications asynchronously."""
         event_type = message.get("event_type")
-        comm_data = message.get("data")
-        comm_id = comm_data.get("communication_id")
+        comm_data = message.get("data") or message
+        comm_id = message.get("communication_id") or comm_data.get("communication_id")
 
         if event_type != "TEXT_FOR_ANALYSIS" or not comm_data:
             logger.warning(f"[{comm_id}] TopicDriftDetector received unexpected event type or missing data: {message}. Skipping.")
@@ -119,13 +119,19 @@ class TopicDriftDetector:
                 })
             logger.info(f"[{comm_id}] Topic Drift Score: {score:.4f}, Anomalies: {anomalies}")
 
-            await event_producer.publish(TOPIC_ANOMALY_DETECTED, { # Publish to context_anomaly_results queue
-                "event_type": "TOPIC_DRIFT_DETECTED",
+            await event_producer.publish(TOPIC_ANALYSIS_RESULTS, {
+                "event_type": "CONTEXT_ANOMALY_RESULT",
                 "communication_id": comm_id,
-                "contextual_anomaly_score": score, # Re-use contextual_anomaly_score field for simplicity in next module
-                "detected_anomalies": anomalies + ["topic_drift_detected"] # Add a general flag
+                "data": {
+                    "communication_id": comm_id,
+                    "contextual_anomaly_score": score,
+                    "detected_anomalies": anomalies + ["topic_drift_detected"],
+                },
+                # Compatibility top-level fields retained for older consumers.
+                "contextual_anomaly_score": score,
+                "detected_anomalies": anomalies + ["topic_drift_detected"],
             }, key=comm_id)
-            logger.debug(f"[{comm_id}] Published topic drift results to '{TOPIC_ANOMALY_DETECTED}'.")
+            logger.debug(f"[{comm_id}] Published topic drift results to '{TOPIC_ANALYSIS_RESULTS}'.")
         except DatabaseError as e:
             logger.error(f"[{comm_id}] Failed to update database with topic drift results: {e}", exc_info=True)
             # Consider re-queueing or dead-lettering if DB update is critical
@@ -141,9 +147,16 @@ class TopicDriftDetector:
         logger.info("TopicDriftDetector starting...")
         self.consumer = KafkaConsumer()
         self.consumer_task = asyncio.create_task(
-            self.consumer.consume(TOPIC_PROCESSED_TEXT_COMMUNICATIONS, "topic_drift_group", self.detect_topic_drift)
+            self.consumer.consume(
+                [TOPIC_PROCESSED_TEXT_COMMUNICATIONS, TOPIC_ANALYSIS_RESULTS],
+                "topic_drift_group",
+                self.detect_topic_drift
+            )
         )
-        logger.info(f"TopicDriftDetector started, listening for messages on topic '{TOPIC_PROCESSED_TEXT_COMMUNICATIONS}'.")
+        logger.info(
+            "TopicDriftDetector started, listening for messages on topics "
+            f"'{TOPIC_PROCESSED_TEXT_COMMUNICATIONS}' and '{TOPIC_ANALYSIS_RESULTS}'."
+        )
 
     async def stop(self):
         """Stops the topic drift detector gracefully."""

@@ -11,13 +11,12 @@ from src.database.connection_manager import get_session
 from src.database.crud_operations import get_ingested_message, update_ingested_message
 from src.database.models import CommunicationRecord # For type hinting
 from src.utils.constants import (
-    TOPIC_RAW_COMMUNICATIONS, TOPIC_PROCESSED_MEDIA_COMMUNICATIONS, # Not consumed directly, but good to know
-    TOPIC_DEEPFAKE_AUTH_RESULTS, TOPIC_FUSED_DEEPFAKE_RESULTS, # Important for Module 4 integration
+    TOPIC_FUSED_DEEPFAKE_RESULTS,
     TOPIC_ANALYSIS_RESULTS, # For general analysis results like context/content
-    STATUS_ANALYZING, STATUS_ANALYZED, STATUS_ERROR,
-    COMM_TYPE_VIDEO, COMM_TYPE_VOICE, COMM_TYPE_IMAGE, COMM_TYPE_EMAIL, COMM_TYPE_CHAT, COMM_TYPE_DOCUMENT
+    STATUS_ANALYZED, STATUS_ERROR,
+    COMM_TYPE_VIDEO, COMM_TYPE_VOICE, COMM_TYPE_IMAGE
 )
-from src.utils.exceptions import DatabaseError, EventBusError, MediaProcessingError
+from src.utils.exceptions import DatabaseError, EventBusError
 
 # Import the new components for cleaner separation
 from src.module5_fusion_decision.score_aggregator import ScoreAggregator
@@ -31,16 +30,7 @@ class FusionEngine:
         # Topics to listen to for analysis results
         self.topics_to_listen = [
             TOPIC_ANALYSIS_RESULTS,       # For context/content/intent from Modules 2 & 3
-            TOPIC_DEEPFAKE_AUTH_RESULTS   # For individual deepfake authenticator results (if fusion engine needs intermediate)
-                                          # NOTE: As per Module 4 plan, multimodal_fusion now publishes to TOPIC_FUSED_DEEPFAKE_RESULTS
-                                          # so we might only need to listen to TOPIC_FUSED_DEEPFAKE_RESULTS directly
-                                          # if Module 4's multimodal_fusion is the sole source of deepfake data.
-                                          # If other modules also publish to TOPIC_DEEPFAKE_AUTH_RESULTS for individual scores,
-                                          # we might need to handle those. For now, assuming deepfake_auth_results are
-                                          # aggregated by multimodal_fusion *before* reaching this engine.
-                                          # So, we expect fused deepfake results.
-            # TOPIC_FUSED_DEEPFAKE_RESULTS # We receive the *final* fused deepfake score from Module 4's multimodal_fusion.
-                                         # The FusionEngine then combines this with other analysis scores.
+            TOPIC_FUSED_DEEPFAKE_RESULTS, # Final deepfake score from Module 4 multimodal fusion.
         ]
         
         # A more refined approach: Listen to specific result types from TOPIC_ANALYSIS_RESULTS
@@ -77,19 +67,156 @@ class FusionEngine:
 
         logger.info(f"FusionEngine initialized. Listening to: {TOPIC_ANALYSIS_RESULTS} and {TOPIC_FUSED_DEEPFAKE_RESULTS}")
 
+    @staticmethod
+    def _safe_float(value, default: float = 0.0) -> float:
+        try:
+            if value is None:
+                return default
+            return float(value)
+        except (TypeError, ValueError):
+            return default
+
+    @staticmethod
+    def _coerce_list(value):
+        if value is None:
+            return []
+        if isinstance(value, list):
+            return value
+        if isinstance(value, tuple):
+            return list(value)
+        if isinstance(value, str):
+            stripped = value.strip()
+            if stripped.startswith("[") and stripped.endswith("]"):
+                try:
+                    decoded = json.loads(stripped)
+                    return decoded if isinstance(decoded, list) else [value]
+                except Exception:
+                    return [value]
+            return [value]
+        return [value]
+
+    @staticmethod
+    def _extract_payload(message: dict) -> dict:
+        payload = message.get("data")
+        return payload if isinstance(payload, dict) else message
+
+    def _normalize_event_type(self, event_type: str):
+        event_type_map = {
+            # Canonical
+            "CONTEXT_ANOMALY_RESULT": "CONTEXT_ANOMALY_RESULT",
+            "CONTENT_ANALYSIS_RESULT": "CONTENT_ANALYSIS_RESULT",
+            "INTENT_RECOGNITION_RESULT": "INTENT_RECOGNITION_RESULT",
+            "FINAL_DEEPFAKE_FUSION_RESULT": "FINAL_DEEPFAKE_FUSION_RESULT",
+            # Backward-compatibility aliases from existing modules
+            "CONTEXT_ANOMALY_DETECTED": "CONTEXT_ANOMALY_RESULT",
+            "TOPIC_DRIFT_DETECTED": "CONTEXT_ANOMALY_RESULT",
+            "LLM_ANALYSIS_COMPLETED": "CONTENT_ANALYSIS_RESULT",
+            "SENTIMENT_ANALYSIS_COMPLETED": "CONTENT_ANALYSIS_RESULT",
+            "INTENT_RECOGNITION_COMPLETED": "INTENT_RECOGNITION_RESULT",
+            "OVERALL_DEEPFAKE_SCORE_COMPLETED": "FINAL_DEEPFAKE_FUSION_RESULT",
+        }
+        return event_type_map.get(event_type)
+
+    def _normalize_result_data(self, canonical_event_type: str, message: dict, payload: dict) -> dict:
+        normalized = {}
+
+        if canonical_event_type == "CONTEXT_ANOMALY_RESULT":
+            normalized["contextual_anomaly_score"] = self._safe_float(
+                payload.get("contextual_anomaly_score", message.get("contextual_anomaly_score"))
+            )
+            detected = payload.get("detected_anomalies", message.get("detected_anomalies"))
+            if detected is not None:
+                normalized["detected_anomalies"] = self._coerce_list(detected)
+            return normalized
+
+        if canonical_event_type == "CONTENT_ANALYSIS_RESULT":
+            llm_score = payload.get("llm_analysis_score", message.get("llm_analysis_score"))
+            content_score = payload.get("content_analysis_score", message.get("content_analysis_score"))
+            sentiment_score = payload.get("sentiment_score", message.get("sentiment_score"))
+
+            if content_score is not None:
+                normalized["content_analysis_score"] = self._safe_float(content_score)
+            elif llm_score is not None:
+                normalized["content_analysis_score"] = self._safe_float(llm_score)
+
+            anomalies = payload.get("detected_content_anomalies", message.get("detected_content_anomalies"))
+            if anomalies is not None:
+                normalized["detected_content_anomalies"] = self._coerce_list(anomalies)
+
+            if sentiment_score is not None:
+                normalized["sentiment_score"] = self._safe_float(sentiment_score)
+            if payload.get("sentiment_label") or message.get("sentiment_label"):
+                normalized["sentiment_label"] = payload.get("sentiment_label", message.get("sentiment_label"))
+            if payload.get("llm_analysis_summary") or message.get("llm_analysis_summary"):
+                normalized["llm_analysis_summary"] = payload.get("llm_analysis_summary", message.get("llm_analysis_summary"))
+            return normalized
+
+        if canonical_event_type == "INTENT_RECOGNITION_RESULT":
+            normalized["recognized_intent"] = payload.get("recognized_intent", message.get("recognized_intent", "unknown"))
+            normalized["intent_confidence"] = self._safe_float(
+                payload.get("intent_confidence", message.get("intent_confidence"))
+            )
+            return normalized
+
+        if canonical_event_type == "FINAL_DEEPFAKE_FUSION_RESULT":
+            overall_score = payload.get("overall_deepfake_score", message.get("overall_deepfake_score"))
+            if overall_score is None:
+                overall_score = payload.get("deepfake_score", message.get("deepfake_score"))
+            normalized["overall_deepfake_score"] = self._safe_float(overall_score)
+            fused_artifacts = payload.get("fused_artifacts", message.get("fused_artifacts"))
+            if fused_artifacts is not None:
+                normalized["fused_artifacts"] = self._coerce_list(fused_artifacts)
+            cross_modal = payload.get("cross_modal_inconsistencies", message.get("cross_modal_inconsistencies"))
+            if cross_modal is not None:
+                normalized["cross_modal_inconsistencies"] = self._coerce_list(cross_modal)
+
+            for key in ["image_deepfake_artifacts", "voice_deepfake_artifacts", "video_deepfake_artifacts"]:
+                if key in payload or key in message:
+                    normalized[key] = self._coerce_list(payload.get(key, message.get(key)))
+            return normalized
+
+        return payload
+
     async def _process_incoming_result(self, message: dict):
         """Asynchronous callback for each incoming analysis result."""
         event_type = message.get("event_type")
-        comm_id = message.get("communication_id")
+        canonical_event_type = self._normalize_event_type(event_type)
+        if not canonical_event_type:
+            logger.debug(f"Ignoring non-fusion event type '{event_type}' in FusionEngine.")
+            return
+
+        payload = self._extract_payload(message)
+        comm_id = message.get("communication_id") or payload.get("communication_id")
 
         if not comm_id:
             logger.warning(f"Received message without communication_id, skipping: {message}")
             return
 
-        logger.info(f"FusionEngine received '{event_type}' result for ID: {comm_id}")
+        logger.info(f"FusionEngine received '{event_type}' (normalized: '{canonical_event_type}') for ID: {comm_id}")
 
-        # Store the result
-        self.pending_communications[comm_id]["results"][event_type] = message
+        normalized_data = self._normalize_result_data(canonical_event_type, message, payload)
+
+        # Merge result data by canonical event type (handles multi-source content/context signals).
+        existing_result = self.pending_communications[comm_id]["results"].setdefault(
+            canonical_event_type,
+            {
+                "event_type": canonical_event_type,
+                "communication_id": comm_id,
+                "data": {"communication_id": comm_id},
+            },
+        )
+        for key, value in normalized_data.items():
+            if isinstance(value, list):
+                existing_values = self._coerce_list(existing_result["data"].get(key))
+                existing_result["data"][key] = list(dict.fromkeys(existing_values + value))
+            elif key in ("content_analysis_score", "contextual_anomaly_score", "overall_deepfake_score"):
+                existing_value = existing_result["data"].get(key)
+                if existing_value is None:
+                    existing_result["data"][key] = value
+                else:
+                    existing_result["data"][key] = max(self._safe_float(existing_value), self._safe_float(value))
+            else:
+                existing_result["data"][key] = value
         self.pending_communications[comm_id]["timestamp"] = time.time() # Update last activity time
         
         # Optionally, fetch comm_type from DB once
@@ -178,20 +305,35 @@ class FusionEngine:
 
         # 1. Collect and normalize scores
         # Default to 0.0 if a result isn't present due to timeout
-        context_score = results.get("CONTEXT_ANOMALY_RESULT", {}).get("data", {}).get("contextual_anomaly_score", 0.0)
-        content_score = results.get("CONTENT_ANALYSIS_RESULT", {}).get("data", {}).get("content_analysis_score", 0.0)
-        intent_confidence = results.get("INTENT_RECOGNITION_RESULT", {}).get("data", {}).get("intent_confidence", 0.0)
-        deepfake_score = results.get("FINAL_DEEPFAKE_FUSION_RESULT", {}).get("data", {}).get("overall_deepfake_score", 0.0)
+        context_data = results.get("CONTEXT_ANOMALY_RESULT", {}).get("data", {})
+        content_data = results.get("CONTENT_ANALYSIS_RESULT", {}).get("data", {})
+        intent_data = results.get("INTENT_RECOGNITION_RESULT", {}).get("data", {})
+        deepfake_data = results.get("FINAL_DEEPFAKE_FUSION_RESULT", {}).get("data", {})
+
+        context_score = self._safe_float(context_data.get("contextual_anomaly_score"))
+        content_score = self._safe_float(
+            content_data.get("content_analysis_score", content_data.get("sentiment_score"))
+        )
+        intent_confidence = self._safe_float(
+            intent_data.get("intent_confidence")
+        )
+        deepfake_score = self._safe_float(
+            deepfake_data.get("overall_deepfake_score")
+        )
 
         # Get recognized intent to adjust its risk contribution
-        recognized_intent = results.get("INTENT_RECOGNITION_RESULT", {}).get("data", {}).get("recognized_intent", "unknown")
+        recognized_intent = intent_data.get("recognized_intent", "unknown")
 
         # Normalize scores to 0-1 (if not already) - here they are assumed to be 0-1
         # If a module's score range is 0-100, divide by 100 here before aggregation.
 
         # 2. Aggregate detected anomalies/artifacts
-        detected_threats.extend(results.get("CONTEXT_ANOMALY_RESULT", {}).get("data", {}).get("detected_anomalies", []))
-        detected_threats.extend(results.get("CONTENT_ANALYSIS_RESULT", {}).get("data", {}).get("detected_content_anomalies", []))
+        detected_threats.extend(
+            self._coerce_list(context_data.get("detected_anomalies"))
+        )
+        detected_threats.extend(
+            self._coerce_list(content_data.get("detected_content_anomalies"))
+        )
         
         # If intent is clearly malicious, add it as a threat indicator
         malicious_intents = ["phishing", "bec", "malware", "urgent_action_scam"] # Define your malicious intents
@@ -200,13 +342,15 @@ class FusionEngine:
 
         # Deepfake related artifacts
         if "FINAL_DEEPFAKE_FUSION_RESULT" in results:
-            df_data = results["FINAL_DEEPFAKE_FUSION_RESULT"]["data"]
-            detected_threats.extend(df_data.get("fused_artifacts", []))
-            detected_threats.extend(df_data.get("cross_modal_inconsistencies", []))
+            detected_threats.extend(self._coerce_list(deepfake_data.get("fused_artifacts")))
+            detected_threats.extend(self._coerce_list(deepfake_data.get("cross_modal_inconsistencies")))
             # Also include individual deepfake module artifacts if they exist and are relevant
-            if df_data.get("image_deepfake_artifacts"): detected_threats.append(f"image_artifacts:{df_data['image_deepfake_artifacts']}")
-            if df_data.get("voice_deepfake_artifacts"): detected_threats.append(f"voice_artifacts:{df_data['voice_deepfake_artifacts']}")
-            if df_data.get("video_deepfake_artifacts"): detected_threats.append(f"video_artifacts:{df_data['video_deepfake_artifacts']}")
+            if deepfake_data.get("image_deepfake_artifacts"):
+                detected_threats.append(f"image_artifacts:{deepfake_data['image_deepfake_artifacts']}")
+            if deepfake_data.get("voice_deepfake_artifacts"):
+                detected_threats.append(f"voice_artifacts:{deepfake_data['voice_deepfake_artifacts']}")
+            if deepfake_data.get("video_deepfake_artifacts"):
+                detected_threats.append(f"video_artifacts:{deepfake_data['video_deepfake_artifacts']}")
 
 
         # 3. Apply Fusion Logic using ScoreAggregator
@@ -251,10 +395,10 @@ class FusionEngine:
             "effective_intent_score": effective_intent_score, # intent's contribution to risk
             "deepfake_score": deepfake_score,
             "weighted_scores_contribution": {
-                "context": context_score * weights_for_aggregation["context"],
-                "content": content_score * weights_for_aggregation["content"],
+                "context": context_score * weights_for_aggregation["context_score"],
+                "content": content_score * weights_for_aggregation["content_score"],
                 "intent": effective_intent_score * weights_for_aggregation["effective_intent_score"],
-                "deepfake": deepfake_score * weights_for_aggregation["deepfake"],
+                "deepfake": deepfake_score * weights_for_aggregation["deepfake_score"],
             },
             "raw_module_results": {k: v.get("data") for k, v in results.items()} # Store raw results for debugging
         }
