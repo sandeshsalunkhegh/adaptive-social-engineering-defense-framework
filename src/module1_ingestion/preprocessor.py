@@ -12,6 +12,7 @@ from src.database.connection_manager import get_session
 from src.database.crud_operations import get_ingested_message, update_ingested_message
 from src.utils.constants import (
     TOPIC_RAW_COMMUNICATIONS, TOPIC_PROCESSED_MEDIA_COMMUNICATIONS,
+    TOPIC_ANALYSIS_RESULTS,
     COMM_TYPE_VIDEO, COMM_TYPE_VOICE, COMM_TYPE_IMAGE, COMM_TYPE_EMAIL, COMM_TYPE_CHAT, COMM_TYPE_DOCUMENT,
     STATUS_PREPROCESSED, STATUS_ERROR
 )
@@ -64,7 +65,7 @@ class Preprocessor:
         event_type = message.get("event_type")
         comm_data = message.get("data")
 
-        if event_type != "NEW_COMMUNICATION_INGESTED" or not comm_data:
+        if event_type not in {"NEW_COMMUNICATION_INGESTED", "NEW_COMMUNICATION_RAW"} or not comm_data:
             logger.warning(f"Preprocessor skipped unexpected event type or missing data: {message}")
             return
 
@@ -199,7 +200,7 @@ async def handle_raw_communication(message: dict):
     event_type = message.get("event_type")
     comm_data = message.get("data")
 
-    if event_type != "NEW_COMMUNICATION_INGESTED" or not comm_data:
+    if event_type not in {"NEW_COMMUNICATION_INGESTED", "NEW_COMMUNICATION_RAW"} or not comm_data:
         logger.warning(f"Preprocessor skipped unexpected event type or missing data: {message}")
         return
 

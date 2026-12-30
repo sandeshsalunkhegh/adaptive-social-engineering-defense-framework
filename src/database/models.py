@@ -100,5 +100,56 @@ class CommunicationRecord(SQLModel, table=True):
     class Config:
         json_encoders = {datetime: lambda dt: dt.isoformat()} # For Pydantic serialization
 
+    @property
+    def comm_type(self) -> str:
+        return self.source_type
+
+    @comm_type.setter
+    def comm_type(self, value: str):
+        self.source_type = value
+
+    @property
+    def sender(self) -> str:
+        return self.sender_id
+
+    @sender.setter
+    def sender(self, value: str):
+        self.sender_id = value
+
+    @property
+    def recipient(self) -> str:
+        return self.recipient_id
+
+    @recipient.setter
+    def recipient(self, value: str):
+        self.recipient_id = value
+
+    @property
+    def content_summary(self) -> Optional[str]:
+        return self.text_content
+
+    @content_summary.setter
+    def content_summary(self, value: Optional[str]):
+        self.text_content = value
+
+    @property
+    def deepfake_score(self) -> Optional[float]:
+        return self.overall_deepfake_score
+
+    @deepfake_score.setter
+    def deepfake_score(self, value: Optional[float]):
+        self.overall_deepfake_score = value
+
+    @property
+    def deepfake_fusion_details(self) -> Optional[str]:
+        return self.deepfake_fusion_artifacts
+
+    @deepfake_fusion_details.setter
+    def deepfake_fusion_details(self, value: Optional[str]):
+        self.deepfake_fusion_artifacts = value
+
     def __repr__(self):
         return f"<CommunicationRecord(id={self.id}, communication_id='{self.communication_id}', type='{self.source_type}', status='{self.status}', risk='{self.risk_level}')>"
+
+# Backward-compatible model alias used in older modules
+IngestedMessage = CommunicationRecord

@@ -33,6 +33,9 @@ async def create_communication_record(session: AsyncSession, record_data: Dict[s
     logger.info(f"Created communication record: {communication_record.communication_id}")
     return communication_record
 
+# Backward-compatible alias used by older handlers/tests
+add_communication_record = create_communication_record
+
 async def get_communication_record(session: AsyncSession, communication_id: str) -> Optional[CommunicationRecord]:
     """Retrieves a communication record by its unique communication_id."""
     statement = select(CommunicationRecord).where(CommunicationRecord.communication_id == communication_id)
@@ -75,6 +78,10 @@ async def update_communication_record(session: AsyncSession, communication_id: s
 # Alias for backward compatibility
 update_ingested_message = update_communication_record
 
+async def update_communication_record_status(session: AsyncSession, communication_id: str, status: str) -> Optional[CommunicationRecord]:
+    """Compatibility helper for legacy callers that only update status."""
+    return await update_communication_record(session, communication_id, {"status": status})
+
 async def delete_communication_record(session: AsyncSession, communication_id: str) -> bool:
     """Deletes a communication record by its communication_id."""
     record = await get_communication_record(session, communication_id)
@@ -104,6 +111,9 @@ async def get_all_communication_records(session: AsyncSession, skip: int = 0, li
     
     result = await session.execute(statement)
     return result.scalars().all()
+
+# Alias retained for older module names
+get_all_ingested_messages = get_all_communication_records
 
 # --- CRUD Operations for ThreatEvent ---
 

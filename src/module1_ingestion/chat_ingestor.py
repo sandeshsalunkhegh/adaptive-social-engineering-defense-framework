@@ -30,10 +30,13 @@ class ChatIngestor:
                 "communication_id": comm_id,
                 "comm_type": "chat",
                 "sender": f"deepfake_bot_{i}",
+                "sender_id": f"deepfake_bot_{i}",
                 "recipient": "user@yourorg.com",
+                "recipient_id": "user@yourorg.com",
                 "timestamp": datetime.utcnow().isoformat(),
                 "channel_id": "C1234567890",
-                "message_text": f"Hey, it's me, your manager. I'm stuck in a meeting. Can you quickly approve this urgent invoice request? Click here: http://malicious-chat-link.com/approve/{i}"
+                "message_text": f"Hey, it's me, your manager. I'm stuck in a meeting. Can you quickly approve this urgent invoice request? Click here: http://malicious-chat-link.com/approve/{i}",
+                "text_content": f"Hey, it's me, your manager. I'm stuck in a meeting. Can you quickly approve this urgent invoice request? Click here: http://malicious-chat-link.com/approve/{i}"
             }
 
             try:
