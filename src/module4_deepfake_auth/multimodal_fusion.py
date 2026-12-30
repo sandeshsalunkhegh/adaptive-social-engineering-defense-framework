@@ -170,11 +170,18 @@ class MultimodalFusion:
         # Publish the final fused result to the next queue (e.g., Fusion & Decision Engine)
         try:
             await event_producer.publish(TOPIC_FUSED_DEEPFAKE_RESULTS, {
-                "event_type": "OVERALL_DEEPFAKE_SCORE_COMPLETED",
+                "event_type": "FINAL_DEEPFAKE_FUSION_RESULT",
                 "communication_id": comm_id,
+                "data": {
+                    "communication_id": comm_id,
+                    "overall_deepfake_score": overall_deepfake_score,
+                    "fused_artifacts": list(set(fused_artifacts)),
+                    "cross_modal_inconsistencies": cross_modal_inconsistencies,
+                },
+                # Compatibility top-level fields retained for older consumers.
                 "overall_deepfake_score": overall_deepfake_score,
                 "fused_artifacts": list(set(fused_artifacts)),
-                "cross_modal_inconsistencies": cross_modal_inconsistencies
+                "cross_modal_inconsistencies": cross_modal_inconsistencies,
             }, key=comm_id)
             logger.info(f"Published fused deepfake results for {comm_id} to {TOPIC_FUSED_DEEPFAKE_RESULTS}")
         except Exception as e:

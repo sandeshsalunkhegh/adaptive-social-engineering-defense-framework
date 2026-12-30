@@ -10,7 +10,7 @@ from src.event_bus.consumer import KafkaConsumer
 from src.event_bus.producer import event_producer
 from src.database.connection_manager import get_session
 from src.database.crud_operations import update_ingested_message
-from src.utils.constants import TOPIC_PROCESSED_TEXT_COMMUNICATIONS, TOPIC_CONTENT_ANALYSIS_RESULTS
+from src.utils.constants import TOPIC_PROCESSED_TEXT_COMMUNICATIONS, TOPIC_CONTENT_ANALYSIS_RESULTS, TOPIC_ANALYSIS_RESULTS
 from src.utils.exceptions import ContentAnalysisError, DatabaseError, EventBusError, ModelLoadingError
 
 logger = get_logger(__name__)
@@ -91,8 +91,8 @@ class IntentRecognizer:
     async def recognize_intent(self, message: dict):
         """Callback to recognize intent from incoming communications asynchronously."""
         event_type = message.get("event_type")
-        comm_data = message.get("data")
-        comm_id = comm_data.get("communication_id")
+        comm_data = message.get("data") or message
+        comm_id = message.get("communication_id") or comm_data.get("communication_id")
 
         if event_type != "TEXT_FOR_ANALYSIS" or not comm_data:
             logger.warning(f"[{comm_id}] IntentRecognizer received unexpected event type or missing data: {message}. Skipping.")
@@ -155,8 +155,15 @@ class IntentRecognizer:
             logger.info(f"[{comm_id}] DB Updated - Intent: {intent} (Conf: {confidence:.2f}), Entities: {len(entities)}")
 
             await event_producer.publish(TOPIC_CONTENT_ANALYSIS_RESULTS, {
-                "event_type": "INTENT_RECOGNITION_COMPLETED",
+                "event_type": "INTENT_RECOGNITION_RESULT",
                 "communication_id": comm_id,
+                "data": {
+                    "communication_id": comm_id,
+                    "recognized_intent": intent,
+                    "intent_confidence": confidence,
+                    "extracted_entities_count": len(entities),
+                },
+                # Compatibility top-level fields retained for older consumers.
                 "recognized_intent": intent,
                 "intent_confidence": confidence,
                 "extracted_entities_count": len(entities) # Just count for event, details in DB
@@ -175,9 +182,16 @@ class IntentRecognizer:
         logger.info("IntentRecognizer starting...")
         self.consumer = KafkaConsumer()
         self.consumer_task = asyncio.create_task(
-            self.consumer.consume(TOPIC_PROCESSED_TEXT_COMMUNICATIONS, "intent_recognition_group", self.recognize_intent)
+            self.consumer.consume(
+                [TOPIC_PROCESSED_TEXT_COMMUNICATIONS, TOPIC_ANALYSIS_RESULTS],
+                "intent_recognition_group",
+                self.recognize_intent
+            )
         )
-        logger.info(f"IntentRecognizer started, listening on topic '{TOPIC_PROCESSED_TEXT_COMMUNICATIONS}'.")
+        logger.info(
+            "IntentRecognizer started, listening on topics "
+            f"'{TOPIC_PROCESSED_TEXT_COMMUNICATIONS}' and '{TOPIC_ANALYSIS_RESULTS}'."
+        )
 
     async def stop(self):
         """Stops the intent recognizer gracefully."""

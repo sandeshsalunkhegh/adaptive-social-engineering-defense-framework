@@ -9,7 +9,7 @@ from src.event_bus.consumer import KafkaConsumer
 from src.event_bus.producer import event_producer
 from src.database.connection_manager import get_session
 from src.database.crud_operations import update_ingested_message
-from src.utils.constants import TOPIC_PROCESSED_TEXT_COMMUNICATIONS, TOPIC_CONTENT_ANALYSIS_RESULTS
+from src.utils.constants import TOPIC_PROCESSED_TEXT_COMMUNICATIONS, TOPIC_CONTENT_ANALYSIS_RESULTS, TOPIC_ANALYSIS_RESULTS
 from src.utils.exceptions import ContentAnalysisError, DatabaseError, EventBusError, ModelLoadingError
 
 logger = get_logger(__name__)
@@ -35,8 +35,8 @@ class SentimentAnalyzer:
     async def analyze_sentiment(self, message: dict):
         """Callback to analyze sentiment of incoming communications asynchronously."""
         event_type = message.get("event_type")
-        comm_data = message.get("data")
-        comm_id = comm_data.get("communication_id")
+        comm_data = message.get("data") or message
+        comm_id = message.get("communication_id") or comm_data.get("communication_id")
 
         if event_type != "TEXT_FOR_ANALYSIS" or not comm_data:
             logger.warning(f"[{comm_id}] SentimentAnalyzer received unexpected event type or missing data: {message}. Skipping.")
@@ -81,8 +81,14 @@ class SentimentAnalyzer:
             logger.info(f"[{comm_id}] DB Updated - Sentiment: {label} (Score: {score:.4f})")
 
             await event_producer.publish(TOPIC_CONTENT_ANALYSIS_RESULTS, {
-                "event_type": "SENTIMENT_ANALYSIS_COMPLETED",
+                "event_type": "CONTENT_ANALYSIS_RESULT",
                 "communication_id": comm_id,
+                "data": {
+                    "communication_id": comm_id,
+                    "sentiment_label": label,
+                    "sentiment_score": score,
+                },
+                # Compatibility top-level fields retained for older consumers.
                 "sentiment_label": label,
                 "sentiment_score": score
             }, key=comm_id)
@@ -100,9 +106,16 @@ class SentimentAnalyzer:
         logger.info("SentimentAnalyzer starting...")
         self.consumer = KafkaConsumer()
         self.consumer_task = asyncio.create_task(
-            self.consumer.consume(TOPIC_PROCESSED_TEXT_COMMUNICATIONS, "sentiment_analysis_group", self.analyze_sentiment)
+            self.consumer.consume(
+                [TOPIC_PROCESSED_TEXT_COMMUNICATIONS, TOPIC_ANALYSIS_RESULTS],
+                "sentiment_analysis_group",
+                self.analyze_sentiment
+            )
         )
-        logger.info(f"SentimentAnalyzer started, listening on topic '{TOPIC_PROCESSED_TEXT_COMMUNICATIONS}'.")
+        logger.info(
+            "SentimentAnalyzer started, listening on topics "
+            f"'{TOPIC_PROCESSED_TEXT_COMMUNICATIONS}' and '{TOPIC_ANALYSIS_RESULTS}'."
+        )
 
     async def stop(self):
         """Stops the sentiment analyzer gracefully."""
