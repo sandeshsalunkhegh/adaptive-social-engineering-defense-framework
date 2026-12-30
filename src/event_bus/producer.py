@@ -80,3 +80,5 @@ class KafkaProducer(IEventProducer):
 
 # Global instance of KafkaProducer
 event_producer = KafkaProducer()
+# Compatibility alias used across modules/tests
+kafka_producer = event_producer

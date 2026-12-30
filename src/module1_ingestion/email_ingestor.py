@@ -38,10 +38,13 @@ class EmailIngestor:
                 "communication_id": comm_id,
                 "comm_type": "email",
                 "sender": f"phisher{i}@example.com",
+                "sender_id": f"phisher{i}@example.com",
                 "recipient": "target@yourorg.com",
+                "recipient_id": "target@yourorg.com",
                 "timestamp": datetime.utcnow().isoformat(),
                 "subject": f"Urgent Action Required - Payment Discrepancy #{i}",
                 "body": f"Dear target,\n\nOur records indicate a significant discrepancy in your recent payment. Please review the attached document and click on the link immediately to resolve this. Your immediate action is crucial to avoid service interruption.\n\nBest regards,\nAccounts Department\n\nLink: http://malicious-link.com/confirm/{i}\n\nAttachment: invoice_{i}.pdf",
+                "text_content": f"Dear target,\n\nOur records indicate a significant discrepancy in your recent payment. Please review the attached document and click on the link immediately to resolve this. Your immediate action is crucial to avoid service interruption.\n\nBest regards,\nAccounts Department\n\nLink: http://malicious-link.com/confirm/{i}\n\nAttachment: invoice_{i}.pdf",
                 "attachments": [
                     {"filename": f"invoice_{i}.pdf", "content_type": "application/pdf", "size": "100KB", "data_base64": "JVBERi0xLjQKJ..."} # base64 placeholder
                 ],

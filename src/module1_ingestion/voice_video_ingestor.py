@@ -38,7 +38,9 @@ class VoiceVideoIngestor:
             "communication_id": comm_id,
             "comm_type": comm_type, # 'voice' or 'video'
             "sender": sender,
+            "sender_id": sender,
             "recipient": recipient,
+            "recipient_id": recipient,
             "timestamp": timestamp,
             "file_name": file_name,
             "file_size": os.path.getsize(file_path),

@@ -19,6 +19,12 @@ class PreprocessingError(DeepfakeDetectionError):
         details = {"original_exception": str(original_exception)} if original_exception else {}
         super().__init__(message, details)
 
+class MediaProcessingError(DeepfakeDetectionError):
+    """Raised when an error occurs while loading or transforming media."""
+    def __init__(self, message="Failed to process media.", original_exception: Exception = None):
+        details = {"original_exception": str(original_exception)} if original_exception else {}
+        super().__init__(message, details)
+
 class AnomalyDetectionError(DeepfakeDetectionError):
     """Raised when an error occurs during anomaly detection."""
     def __init__(self, message="Anomaly detection failed.", anomaly_type: str = None, original_exception: Exception = None):

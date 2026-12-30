@@ -1,8 +1,9 @@
 # src/utils/constants.py
 
 # Event Bus Topics
-TOPIC_INGESTION = "ingestion_events"
-TOPIC_PREPROCESSED = "preprocessed_data"
+# Canonical runtime topics used by ingest/preprocess modules
+TOPIC_INGESTION = "raw-communications"
+TOPIC_PREPROCESSED = "preprocessed-communications"
 TOPIC_ANOMALY_DETECTED = "anomaly_detected_events"
 TOPIC_CONTENT_ANALYSIS = "content_analysis_results"
 TOPIC_DEEPFAKE_AUTH_RESULTS = "deepfake_auth_results"
@@ -24,6 +25,8 @@ TOPIC_ANALYSIS_RESULTS = "analysis-results"
 TOPIC_FUSED_DEEPFAKE_RESULTS = "fused-deepfake-results"
 TOPIC_ALERTS = "alerts"
 TOPIC_RESPONSE_ACTIONS = "response-actions"
+# Compatibility alias used by content-analysis modules
+TOPIC_CONTENT_ANALYSIS_RESULTS = TOPIC_ANALYSIS_RESULTS
 
 # Message Types (for internal message structure)
 MESSAGE_TYPE_CHAT = "chat_message"
@@ -74,6 +77,10 @@ STATUS_ERROR = "ERROR"
 STATUS_ALERTED = "ALERTED"
 STATUS_SOAR_INTEGRATED = "SOAR_INTEGRATED"
 STATUS_COUNTER_ENGAGED = "COUNTER_ENGAGED"
+STATUS_BLOCKED_EMAIL = "BLOCKED_EMAIL"
+STATUS_BLOCKED_CHAT = "BLOCKED_CHAT"
+STATUS_TERMINATED_CALL = "TERMINATED_CALL"
+STATUS_USER_NOTIFIED = "USER_NOTIFIED"
 
 # File extensions
 EXT_AUDIO = [".mp3", ".wav", ".flac", ".aac"] # Added .aac
