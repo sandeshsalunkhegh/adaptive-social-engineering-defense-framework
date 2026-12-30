@@ -28,7 +28,7 @@ class AlertManager:
         # --- Configuration for external alerting services ---
         self.slack_webhook_url = os.getenv("SLACK_WEBHOOK_URL")
         self.siem_api_endpoint = os.getenv("SIEM_API_ENDPOINT")
-        self.dashboard_base_url = os.getenv("DASHBOARD_BASE_URL", "http://localhost:5000")
+        self.dashboard_base_url = os.getenv("DASHBOARD_BASE_URL", "http://localhost:8000/dashboard").rstrip("/")
 
     def _format_alert_message(self, comm_id: str, risk_level: str, overall_score: float, detected_threats: list, comm_details: dict) -> str:
         """Formats a human-readable alert message."""
@@ -157,7 +157,7 @@ if __name__ == "__main__":
     # 1. Start Kafka and PostgreSQL (docker-compose up -d)
     # 2. Ensure Module 5's decision_maker.py is running and publishing to TOPIC_ALERTS.
     # 3. Set SLACK_WEBHOOK_URL and/or SIEM_API_ENDPOINT in your .env for actual alerts.
-    # 4. Set DASHBOARD_BASE_URL (e.g., http://localhost:5000) in your .env.
+    # 4. Set DASHBOARD_BASE_URL (e.g., http://localhost:8000/dashboard) in your .env.
     # 5. Run this script:
     #    python -m src.module6_monitoring_alerting.alert_manager
     async def run_alert_manager():

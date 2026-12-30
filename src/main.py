@@ -10,6 +10,8 @@ from src.database.connection_manager import create_db_and_tables
 from src.event_bus.consumer import KafkaConsumer
 from src.event_bus.producer import event_producer
 from src.handlers import (
+    _fusion_engine,
+    _performance_monitor,
     handle_all_analysis_results_for_fusion,
     handle_context_anomaly_results_for_llm,
     handle_deepfake_module_results_for_fusion,
@@ -18,7 +20,6 @@ from src.handlers import (
     handle_fusion_decisions_for_annotation,
     handle_fusion_decisions_for_blocking,
     handle_fusion_decisions_for_final_action,
-    handle_fusion_decisions_for_monitoring,
     handle_preprocessed_communication_for_context_anomaly,
     handle_preprocessed_communication_for_image_deepfake,
     handle_preprocessed_communication_for_topic_drift,
@@ -164,12 +165,6 @@ CONSUMER_SPECS: List[Dict[str, Any]] = [
         "group_id": "model_retrainer_group",
         "handler": handle_feedback_for_retraining,
     },
-    {
-        "name": "performance_monitor_trigger",
-        "topics": [TOPIC_FUSED_DEEPFAKE_RESULTS],
-        "group_id": "performance_monitor_trigger_group",
-        "handler": handle_fusion_decisions_for_monitoring,
-    },
 ]
 
 _consumer_instances: List[KafkaConsumer] = []
@@ -217,13 +212,19 @@ async def lifespan(_: FastAPI):
     except Exception:
         logger.exception("Baseline generation failed at startup. Continuing with existing baselines.")
 
-    await _start_consumers()
-
+    monitor_tasks = []
     try:
+        monitor_tasks.append(asyncio.create_task(_fusion_engine()._timeout_monitor()))
+        monitor_tasks.append(asyncio.create_task(_performance_monitor()._monitoring_loop(3600)))
+        await _start_consumers()
         yield
     finally:
         logger.info("Shutting down Adaptive Social Engineering Defense Framework orchestrator")
         await _stop_consumers()
+        for task in monitor_tasks:
+            task.cancel()
+        if monitor_tasks:
+            await asyncio.gather(*monitor_tasks, return_exceptions=True)
         await event_producer.disconnect()
 
 
@@ -239,10 +240,20 @@ orchestrator_app.mount("/dashboard", dashboard_fastapi_app)
 
 @orchestrator_app.get("/health", summary="Orchestrator health")
 async def health_check():
+    producer_connected = getattr(event_producer, "_connected", False)
+    active_consumers = sum(
+        bool(
+            getattr(consumer, "_connected", False)
+            and getattr(consumer, "_running", False)
+            and getattr(consumer, "_consumer_task", None)
+            and not consumer._consumer_task.done()
+        )
+        for consumer in _consumer_instances
+    )
     return {
-        "status": "operational",
-        "producer_connected": getattr(event_producer, "_connected", False),
+        "status": "operational" if producer_connected and active_consumers == len(CONSUMER_SPECS) else "degraded",
+        "producer_connected": producer_connected,
         "registered_consumers": len(CONSUMER_SPECS),
-        "active_consumer_instances": len(_consumer_instances),
+        "active_consumer_instances": active_consumers,
     }
 

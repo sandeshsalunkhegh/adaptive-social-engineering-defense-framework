@@ -213,8 +213,3 @@ async def handle_fusion_decisions_for_annotation(message: dict):
 
 async def handle_feedback_for_retraining(message: dict):
     await _model_retrainer().handle_retraining_trigger(message)
-
-
-async def handle_fusion_decisions_for_monitoring(message: dict):
-    # Monitoring is periodic by design; this event-triggered path provides on-demand refresh.
-    await _performance_monitor().calculate_metrics()

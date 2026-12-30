@@ -2,6 +2,15 @@ import asyncio
 import importlib
 import sys
 import types
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def restore_modules():
+    with patch.dict(sys.modules):
+        yield
 
 
 def _clear_modules(*module_names):
@@ -155,12 +164,20 @@ def test_main_registers_canonical_consumers_and_starts_one_consumer_per_spec():
             self.callback_func = callback_func
             self.topic = topic
             self._running = False
+            self._connected = False
+            self._consumer_task = None
 
         async def consume(self, topics=None, group_id=None, handler=None):
+            self._connected = True
             self._running = True
+            self._consumer_task = asyncio.create_task(asyncio.Event().wait())
 
         async def disconnect(self):
             self._running = False
+            self._connected = False
+            if self._consumer_task:
+                self._consumer_task.cancel()
+                await asyncio.gather(self._consumer_task, return_exceptions=True)
 
     consumer_module.KafkaConsumer = DummyKafkaConsumer
     sys.modules["src.event_bus.consumer"] = consumer_module
@@ -188,7 +205,6 @@ def test_main_registers_canonical_consumers_and_starts_one_consumer_per_spec():
         "handle_fusion_decisions_for_annotation",
         "handle_fusion_decisions_for_blocking",
         "handle_fusion_decisions_for_final_action",
-        "handle_fusion_decisions_for_monitoring",
         "handle_preprocessed_communication_for_context_anomaly",
         "handle_preprocessed_communication_for_image_deepfake",
         "handle_preprocessed_communication_for_topic_drift",
@@ -202,6 +218,22 @@ def test_main_registers_canonical_consumers_and_starts_one_consumer_per_spec():
         "handle_content_analysis_for_sentiment",
     ]:
         setattr(handlers_module, name, _noop)
+    monitor_started = []
+    monitor_stopped = []
+
+    async def monitor(name):
+        monitor_started.append(name)
+        try:
+            await asyncio.Event().wait()
+        finally:
+            monitor_stopped.append(name)
+
+    handlers_module._fusion_engine = lambda: types.SimpleNamespace(
+        _timeout_monitor=lambda: monitor("fusion")
+    )
+    handlers_module._performance_monitor = lambda: types.SimpleNamespace(
+        _monitoring_loop=lambda interval: monitor(f"performance:{interval}")
+    )
     sys.modules["src.handlers"] = handlers_module
 
     constants_module = types.ModuleType("src.utils.constants")
@@ -219,15 +251,99 @@ def test_main_registers_canonical_consumers_and_starts_one_consumer_per_spec():
     main = importlib.import_module("src.main")
 
     async def run():
-        await main._start_consumers()
-        assert len(main._consumer_instances) == len(main.CONSUMER_SPECS)
-        assert len(main._consumer_tasks) == len(main.CONSUMER_SPECS)
-        assert any(
-            spec["topics"] == [constants_module.TOPIC_ANALYSIS_RESULTS]
-            for spec in main.CONSUMER_SPECS
-        )
-        await main._stop_consumers()
+        assert (await main.health_check())["status"] == "degraded"
+        async with main.lifespan(main.orchestrator_app):
+            await asyncio.sleep(0)
+            assert len(main._consumer_instances) == len(main.CONSUMER_SPECS)
+            assert len(main._consumer_tasks) == len(main.CONSUMER_SPECS)
+            assert any(
+                spec["topics"] == [constants_module.TOPIC_ANALYSIS_RESULTS]
+                for spec in main.CONSUMER_SPECS
+            )
+            health = await main.health_check()
+            assert health["status"] == "operational"
+            assert health["active_consumer_instances"] == len(main.CONSUMER_SPECS)
+            main._consumer_instances[0]._running = False
+            assert (await main.health_check())["status"] == "degraded"
+            main._consumer_instances[0]._running = True
+            consumer_task = main._consumer_instances[0]._consumer_task
+            consumer_task.cancel()
+            await asyncio.gather(consumer_task, return_exceptions=True)
+            assert (await main.health_check())["active_consumer_instances"] == len(main.CONSUMER_SPECS) - 1
+            main._consumer_instances[0]._consumer_task = asyncio.create_task(asyncio.Event().wait())
+            producer_module.event_producer._connected = False
+            assert (await main.health_check())["status"] == "degraded"
+            producer_module.event_producer._connected = True
+            assert sorted(monitor_started) == ["fusion", "performance:3600"]
         assert main._consumer_instances == []
         assert main._consumer_tasks == []
+        assert sorted(monitor_stopped) == ["fusion", "performance:3600"]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("comm_type", ["email", "image", "voice", "video"])
+@pytest.mark.parametrize("entrypoint", ["handler", "method"])
+def test_preprocessor_preserves_analysis_fields(comm_type, entrypoint, monkeypatch):
+    from tests.test_event_contract_normalization import _install_dependency_stubs
+
+    _install_dependency_stubs()
+    producer = types.ModuleType("src.event_bus.producer")
+    sys.modules["src.event_bus.producer"] = producer
+    producer.event_producer = types.SimpleNamespace(publish=AsyncMock())
+    consumer = types.ModuleType("src.event_bus.consumer")
+    consumer.KafkaConsumer = object
+    sys.modules["src.event_bus.consumer"] = consumer
+    _clear_modules("src.module1_ingestion.preprocessor")
+    module = importlib.import_module("src.module1_ingestion.preprocessor")
+
+    async def session():
+        yield object()
+
+    monkeypatch.setattr(module, "get_session", session)
+    monkeypatch.setattr(module, "get_ingested_message", AsyncMock(return_value=object()))
+    monkeypatch.setattr(module, "update_ingested_message", AsyncMock())
+    monkeypatch.setattr(module.Preprocessor, "_move_media_to_processed_storage", AsyncMock(return_value="/processed"))
+
+    data = {
+        "communication_id": "c1", "comm_type": comm_type, "raw_data_path": "/raw",
+        "text_content": "urgent message", "sender": "sender", "recipient": "recipient",
+        "timestamp": "2025-01-01", "metadata": {"subject": "hello"},
+    }
+    handler = module.handle_raw_communication if entrypoint == "handler" else module.Preprocessor().preprocess_communication
+    asyncio.run(handler({"event_type": "NEW_COMMUNICATION_RAW", "data": data}))
+    args, _ = producer.event_producer.publish.await_args
+    topic, event = args
+    assert topic == (module.TOPIC_ANALYSIS_RESULTS if comm_type == "email" else module.TOPIC_PROCESSED_MEDIA_COMMUNICATIONS)
+    assert event["event_type"] == ("TEXT_FOR_ANALYSIS" if comm_type == "email" else "MEDIA_FOR_ANALYSIS")
+    assert event["data"]["text_content"] == data["text_content"]
+    assert event["data"]["sender"] == data["sender"]
+    assert event["data"]["recipient"] == data["recipient"]
+    assert event["data"]["metadata"] == data["metadata"]
+    assert event["data"]["media_path"] == ("/raw" if comm_type == "email" else "/processed")
+    assert event["media_path"] == event["data"]["media_path"]
+
+
+def test_fusion_timeout_monitor_processes_incomplete_results():
+    from tests.test_event_contract_normalization import _import_with_stubs
+
+    module = _import_with_stubs("src.module5_fusion_decision.fusion_engine")
+    engine = module.FusionEngine.__new__(module.FusionEngine)
+    engine.processing_timeout_seconds = 0.1
+    engine.pending_communications = {
+        "c1": {"timestamp": module.time.time(), "results": {}, "record_comm_type": "email"}
+    }
+
+    async def run():
+        fused = asyncio.Event()
+        engine._perform_fusion = AsyncMock(side_effect=lambda *args: fused.set())
+        monitor = asyncio.create_task(engine._timeout_monitor())
+        try:
+            await asyncio.wait_for(fused.wait(), timeout=2)
+            engine._perform_fusion.assert_awaited_once()
+            assert "c1" not in engine.pending_communications
+        finally:
+            monitor.cancel()
+            await asyncio.gather(monitor, return_exceptions=True)
 
     asyncio.run(run())
