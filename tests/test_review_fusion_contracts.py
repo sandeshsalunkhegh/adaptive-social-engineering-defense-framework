@@ -236,10 +236,188 @@ def test_decision_and_dashboard_read_deepfake_diagnostics(monkeypatch):
         "risk_level": "MEDIUM", "overall_risk_score": 0.9,
         "fusion_details": {"risk": 0.9},
     }))
-    assert maker._send_alert.await_args.args[-1]["deepfake_fusion_details"] == diagnostics
+    assert maker._send_alert.await_args.args[4]["deepfake_fusion_details"] == diagnostics
 
     monkeypatch.setattr(dashboard_api, "get_session", get_session)
     with dashboard_api.app.app_context():
         response = asyncio.run(dashboard_api.get_communication_details("comm-1"))
     assert response.get_json()["deepfake_fusion_details"] == diagnostics
     assert response.get_json()["fusion_details"] == {"risk": 0.9}
+
+
+def test_decision_maker_emits_governance_controls(monkeypatch):
+    from src.module5_fusion_decision import decision_maker
+
+    record = CommunicationRecord(
+        communication_id="gov-1", source_type="email",
+        sender_id="sender", recipient_id="recipient",
+        deepfake_diagnostics=json.dumps({}),
+    )
+
+    async def get_session():
+        yield object()
+
+    update_mock = AsyncMock(return_value=record)
+    monkeypatch.setattr(decision_maker, "get_session", get_session)
+    monkeypatch.setattr(decision_maker, "get_ingested_message", AsyncMock(return_value=record))
+    monkeypatch.setattr(decision_maker, "update_ingested_message", update_mock)
+
+    maker = decision_maker.DecisionMaker()
+    maker._send_alert = AsyncMock()
+    maker._trigger_automated_response = AsyncMock()
+    asyncio.run(maker.make_decision({
+        "event_type": "FINAL_RISK_ASSESSMENT_COMPLETED",
+        "communication_id": "gov-1",
+        "risk_level": "HIGH",
+        "overall_risk_score": 0.82,
+        "detected_threats": ["phishing"],
+        "fusion_details": {"risk": 0.82},
+    }))
+
+    governance = maker._send_alert.await_args.args[-1]
+    assert governance["policy_version"] == "v1"
+    assert governance["requires_human_review"] is True
+    assert set(governance["allowed_automated_actions"]) == {"alert", "soar", "counter_engage"}
+
+    update_fields = update_mock.await_args.args[2]
+    assert update_fields["decision"] == "GENERATE_ALERT"
+    assert json.loads(update_fields["fusion_details"])["governance_controls"]["policy_version"] == "v1"
+    assert json.loads(update_fields["fusion_details"])["response_enforcement"]["execution_status"] == "PENDING"
+
+
+def test_decision_maker_critical_decision_is_alert_with_block_intent(monkeypatch):
+    from src.module5_fusion_decision import decision_maker
+
+    record = CommunicationRecord(
+        communication_id="gov-2", source_type="email",
+        sender_id="sender", recipient_id="recipient",
+        deepfake_diagnostics=json.dumps({}),
+    )
+
+    async def get_session():
+        yield object()
+
+    update_mock = AsyncMock(return_value=record)
+    monkeypatch.setattr(decision_maker, "get_session", get_session)
+    monkeypatch.setattr(decision_maker, "get_ingested_message", AsyncMock(return_value=record))
+    monkeypatch.setattr(decision_maker, "update_ingested_message", update_mock)
+
+    maker = decision_maker.DecisionMaker()
+    maker._send_alert = AsyncMock()
+    maker._trigger_automated_response = AsyncMock()
+    asyncio.run(maker.make_decision({
+        "event_type": "FINAL_RISK_ASSESSMENT_COMPLETED",
+        "communication_id": "gov-2",
+        "risk_level": "CRITICAL",
+        "overall_risk_score": 0.95,
+        "detected_threats": ["deepfake"],
+        "fusion_details": {"risk": 0.95},
+    }))
+
+    update_fields = update_mock.await_args.args[2]
+    assert update_fields["decision"] == "GENERATE_ALERT"
+    response_enforcement = json.loads(update_fields["fusion_details"])["response_enforcement"]
+    assert "block" in response_enforcement["intended_actions"]
+    assert response_enforcement["execution_status"] == "PENDING"
+
+
+def test_communication_blocker_respects_governance_actions(monkeypatch):
+    from src.module6_monitoring_alerting import communication_blocker
+
+    monkeypatch.setenv("ENABLE_COMMUNICATION_BLOCKING", "true")
+    blocker = communication_blocker.CommunicationBlocker()
+    blocker._block_email = AsyncMock()
+
+    message = {
+        "event_type": "SECURITY_ALERT",
+        "communication_id": "gov-block-1",
+        "risk_level": "CRITICAL",
+        "governance": {"allowed_automated_actions": ["alert"]},
+        "details": {
+            "comm_type": "email",
+            "sender_id": "sender@test.com",
+            "recipient_id": "recipient@test.com",
+            "subject": "Test",
+        },
+    }
+
+    asyncio.run(blocker.handle_block_request(message))
+    blocker._block_email.assert_not_awaited()
+
+    message["governance"]["allowed_automated_actions"] = ["alert", "block"]
+    asyncio.run(blocker.handle_block_request(message))
+    blocker._block_email.assert_awaited_once()
+
+    blocker._block_email.reset_mock()
+    message["governance"] = None
+    asyncio.run(blocker.handle_block_request(message))
+    blocker._block_email.assert_not_awaited()
+
+    blocker._block_email.reset_mock()
+    message.pop("governance")
+    asyncio.run(blocker.handle_block_request(message))
+    blocker._block_email.assert_awaited_once()
+
+
+def test_soar_integrator_respects_governance_actions(monkeypatch):
+    from src.module6_monitoring_alerting import soar_integrator
+
+    integrator = soar_integrator.SOARIntegrator()
+    integrator._create_soar_incident = AsyncMock(return_value="INC-1")
+
+    message = {
+        "event_type": "SECURITY_ALERT",
+        "communication_id": "gov-soar-1",
+        "risk_level": "HIGH",
+        "overall_score": 0.8,
+        "detected_threats": ["phishing"],
+        "governance": {"allowed_automated_actions": []},
+        "details": {},
+    }
+
+    asyncio.run(integrator.integrate_with_soar(message))
+    integrator._create_soar_incident.assert_not_awaited()
+
+    integrator._create_soar_incident.reset_mock()
+    message["governance"] = None
+    asyncio.run(integrator.integrate_with_soar(message))
+    integrator._create_soar_incident.assert_not_awaited()
+
+    integrator._create_soar_incident.reset_mock()
+    message.pop("governance")
+    asyncio.run(integrator.integrate_with_soar(message))
+    integrator._create_soar_incident.assert_awaited_once()
+
+
+def test_counter_engagement_respects_governance_actions(monkeypatch):
+    from src.module6_monitoring_alerting import counter_engagement_agent
+
+    monkeypatch.setenv("ENABLE_COUNTER_ENGAGEMENT", "true")
+    agent = counter_engagement_agent.CounterEngagementAgent()
+    agent._send_counter_response = AsyncMock()
+
+    message = {
+        "event_type": "SECURITY_ALERT",
+        "communication_id": "gov-counter-1",
+        "risk_level": "HIGH",
+        "detected_threats": ["phishing"],
+        "governance": {"allowed_automated_actions": ["alert"]},
+        "details": {
+            "sender_id": "sender@test.com",
+            "recipient_id": "recipient@test.com",
+            "comm_type": "email",
+        },
+    }
+
+    asyncio.run(agent.handle_counter_engagement_trigger(message))
+    agent._send_counter_response.assert_not_awaited()
+
+    agent._send_counter_response.reset_mock()
+    message["governance"] = None
+    asyncio.run(agent.handle_counter_engagement_trigger(message))
+    agent._send_counter_response.assert_not_awaited()
+
+    agent._send_counter_response.reset_mock()
+    message.pop("governance")
+    asyncio.run(agent.handle_counter_engagement_trigger(message))
+    agent._send_counter_response.assert_awaited_once()
