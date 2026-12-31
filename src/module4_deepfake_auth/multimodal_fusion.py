@@ -7,7 +7,7 @@ from src.event_bus.consumer import KafkaConsumer
 from src.event_bus.producer import event_producer
 from src.database.connection_manager import get_session
 from src.database.crud_operations import update_ingested_message, get_ingested_message
-from src.utils.constants import TOPIC_DEEPFAKE_AUTH_RESULTS, TOPIC_FUSED_DEEPFAKE_RESULTS
+from src.utils.constants import TOPIC_DEEPFAKE_AUTH_RESULTS, TOPIC_FUSED_DEEPFAKE_RESULTS, STATUS_ERROR
 from src.utils.exceptions import DatabaseError, EventBusError
 
 logger = get_logger(__name__)
@@ -54,8 +54,9 @@ class MultimodalFusion:
                         message.get("voice_deepfake_score", 0.0) if voice_available else None
                     )
                     update_fields["voice_deepfake_artifacts"] = json.dumps(message.get("detected_artifacts", []))
-                    if "details" in message:
-                        update_fields["voice_deepfake_details"] = json.dumps(message["details"])
+                    voice_details = dict(message.get("details") or {})
+                    voice_details["available"] = voice_available
+                    update_fields["voice_deepfake_details"] = json.dumps(voice_details)
                 elif media_type == "video":
                     update_fields["video_deepfake_score"] = message.get("video_deepfake_score", 0.0)
                     update_fields["video_deepfake_artifacts"] = json.dumps(message.get("detected_artifacts", []))
@@ -111,7 +112,13 @@ class MultimodalFusion:
                         fusion_ready_details["video_artifacts"] = json.loads(record.video_deepfake_artifacts or "[]")
 
                 if all_modalities_processed:
-                    await self._perform_fusion(record, fusion_ready_details, session)
+                    if not fusion_ready_details:
+                        await update_ingested_message(session, comm_id, {
+                            "status": STATUS_ERROR,
+                            "last_error": "No deepfake modality could be analyzed",
+                        })
+                    else:
+                        await self._perform_fusion(record, fusion_ready_details, session)
                 else:
                     logger.debug(f"Still waiting for all modalities for {comm_id} (Expected: {expected_modalities}, Received: {fusion_ready_details.keys()})")
 

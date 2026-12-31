@@ -4,6 +4,7 @@ import soundfile as sf # To read and write audio files
 import numpy as np
 import json
 import asyncio # For async operations
+from typing import Optional
 
 # Import custom modules
 from src.utils.logger import get_logger
@@ -161,7 +162,7 @@ class VoiceAuthenticator:
 
         if not media_path:
             logger.error(f"Missing 'media_path' for voice communication ID: {comm_id}. Skipping.")
-            await self._publish_results(comm_id, 0.0, ["missing_media_path"], {
+            await self._publish_results(comm_id, None, ["missing_media_path"], {
                 "reason": "no_media_path",
                 "available": False
             })
@@ -172,7 +173,7 @@ class VoiceAuthenticator:
         audio_data = None
         sr = 0
         features = {}
-        voice_fake_score = 0.0
+        voice_fake_score = None
         detected_artifacts = []
         audio_duration_sec = 0.0
         processing_details = {"processed_audio_path": media_path, "available": True}
@@ -204,7 +205,7 @@ class VoiceAuthenticator:
                 processing_details
             )
 
-    async def _publish_results(self, comm_id: str, score: float, artifacts: list, details: dict):
+    async def _publish_results(self, comm_id: str, score: Optional[float], artifacts: list, details: dict):
         """Helper to update DB and publish results to event bus."""
         try:
             async for session in get_session():
@@ -217,7 +218,7 @@ class VoiceAuthenticator:
                         "voice_deepfake_details": json.dumps(details)
                     }
                 )
-                logger.info(f"Communication {comm_id} - Voice Deepfake Score: {score:.4f}, Artifacts: {artifacts} (DB updated)")
+                logger.info(f"Communication {comm_id} - Voice Deepfake Score: {score}, Artifacts: {artifacts} (DB updated)")
         except Exception as e:
             logger.error(f"Database update failed for voice deepfake results for {comm_id}: {e}", exc_info=True)
             raise DatabaseError(f"Failed to update DB for voice deepfake results: {comm_id}", original_exception=e)

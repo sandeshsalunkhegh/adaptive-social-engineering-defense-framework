@@ -177,7 +177,7 @@ async def get_communication_details(comm_id: str):
                 "video_deepfake_score": round(record.video_deepfake_score, 4) if record.video_deepfake_score is not None else None,
                 "video_deepfake_artifacts": json.loads(record.video_deepfake_artifacts) if record.video_deepfake_artifacts else [],
                 "overall_deepfake_score": round(record.overall_deepfake_score, 4) if record.overall_deepfake_score is not None else None,
-                "deepfake_fusion_details": json.loads(record.fusion_details) if record.fusion_details else {},
+                "deepfake_fusion_details": json.loads(record.deepfake_diagnostics) if record.deepfake_diagnostics else {},
 
                 # Module 5
                 "overall_risk_score": round(record.overall_risk_score, 4) if record.overall_risk_score is not None else None,

@@ -1,0 +1,225 @@
+import asyncio
+import importlib
+import json
+import sys
+import types
+import math
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from sqlalchemy import create_engine, inspect, text
+from sqlmodel import Session, SQLModel, select
+
+from src.database.connection_manager import (
+    COMMUNICATION_RECORD_MIGRATIONS,
+    _migrate_communication_record_columns,
+)
+from src.database.models import CommunicationRecord
+
+
+def test_existing_database_migration_preserves_records():
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        now = datetime.now(timezone.utc)
+        session.add(CommunicationRecord(
+            communication_id="existing", source_type="video",
+            sender_id="sender", recipient_id="recipient",
+            ingested_at=now, processed_at=now, created_at=now, updated_at=now,
+        ))
+        session.commit()
+
+    with engine.begin() as connection:
+        for column in COMMUNICATION_RECORD_MIGRATIONS:
+            connection.execute(text(f'ALTER TABLE communicationrecord DROP COLUMN "{column}"'))
+        _migrate_communication_record_columns(connection)
+        _migrate_communication_record_columns(connection)
+        assert set(COMMUNICATION_RECORD_MIGRATIONS) <= {
+            column["name"] for column in inspect(connection).get_columns("communicationrecord")
+        }
+
+    with Session(engine) as session:
+        record = session.exec(select(CommunicationRecord)).one()
+        assert record.communication_id == "existing"
+        assert record.sender_id == "sender"
+        assert record.deepfake_diagnostics is None
+        now = datetime.now(timezone.utc)
+        session.add(CommunicationRecord(
+            communication_id="new", source_type="voice",
+            sender_id="sender", recipient_id="recipient",
+            ingested_at=now, processed_at=now, created_at=now, updated_at=now,
+        ))
+        session.commit()
+        assert len(session.exec(select(CommunicationRecord)).all()) == 2
+
+
+@pytest.fixture
+def voice_module(monkeypatch):
+    numpy = types.ModuleType("numpy")
+    numpy.array = object
+    for name, module in (
+        ("numpy", numpy),
+        ("librosa", types.ModuleType("librosa")),
+        ("soundfile", types.ModuleType("soundfile")),
+    ):
+        monkeypatch.setitem(sys.modules, name, module)
+    sys.modules.pop("src.module4_deepfake_auth.voice_authenticator", None)
+    module = importlib.import_module("src.module4_deepfake_auth.voice_authenticator")
+    yield module
+    sys.modules.pop("src.module4_deepfake_auth.voice_authenticator", None)
+
+
+@pytest.mark.parametrize("order", [("voice", "video"), ("video", "voice")])
+def test_unavailable_audio_is_not_fused(monkeypatch, voice_module, order):
+    from src.module4_deepfake_auth import multimodal_fusion as fusion
+
+    record = CommunicationRecord(
+        communication_id="video-1", source_type="video",
+        sender_id="sender", recipient_id="recipient",
+    )
+    updates = []
+    events = []
+
+    async def get_session():
+        yield object()
+
+    async def get_record(*args):
+        return record
+
+    async def update_record(session, comm_id, values):
+        updates.append(values)
+        for key, value in values.items():
+            setattr(record, key, value)
+        return record
+
+    async def publish(topic, message, **kwargs):
+        events.append(message)
+
+    for module in (voice_module, fusion):
+        monkeypatch.setattr(module, "get_session", get_session)
+        monkeypatch.setattr(module, "update_ingested_message", update_record)
+        monkeypatch.setattr(module.event_producer, "publish", publish)
+    monkeypatch.setattr(fusion, "get_ingested_message", get_record)
+
+    async def run():
+        voice = voice_module.VoiceAuthenticator()
+        voice._load_audio_from_path = AsyncMock(side_effect=RuntimeError("no audio"))
+        await voice.authenticate_voice({
+            "event_type": "MEDIA_FOR_ANALYSIS",
+            "data": {"communication_id": "video-1", "comm_type": "video", "media_path": "video.mp4"},
+        })
+        voice_event = events.pop()
+        assert record.voice_deepfake_score is None
+        assert voice_event["voice_deepfake_score"] is None
+        assert not voice_event["modality_available"]
+        video_event = {
+            "event_type": "DEEPFAKE_AUTHENTICATION_COMPLETED",
+            "communication_id": "video-1", "media_type": "video",
+            "video_deepfake_score": 0.8, "detected_artifacts": ["video_artifact"],
+        }
+        processor = fusion.MultimodalFusion()
+        for name in order:
+            await processor.process_deepfake_result(voice_event if name == "voice" else video_event)
+
+    asyncio.run(run())
+    fused = [event for event in events if event["event_type"] == "FINAL_DEEPFAKE_FUSION_RESULT"]
+    assert fused
+    assert all(math.isclose(event["overall_deepfake_score"], 0.8) for event in fused)
+    assert record.voice_deepfake_score is None
+    assert json.loads(record.deepfake_diagnostics)["individual_scores"] == {
+        "video_score": 0.8, "video_artifacts": ["video_artifact"]
+    }
+
+
+def test_voice_only_unavailable_does_not_publish_benign_fusion(monkeypatch):
+    from src.module4_deepfake_auth import multimodal_fusion as fusion
+
+    record = CommunicationRecord(
+        communication_id="voice-1", source_type="voice",
+        sender_id="sender", recipient_id="recipient",
+    )
+
+    async def get_session():
+        yield object()
+
+    async def update_record(session, comm_id, values):
+        for key, value in values.items():
+            setattr(record, key, value)
+
+    monkeypatch.setattr(fusion, "get_session", get_session)
+    monkeypatch.setattr(fusion, "get_ingested_message", AsyncMock(return_value=record))
+    monkeypatch.setattr(fusion, "update_ingested_message", update_record)
+    published = AsyncMock()
+    monkeypatch.setattr(fusion.event_producer, "publish", published)
+    asyncio.run(fusion.MultimodalFusion().process_deepfake_result({
+        "event_type": "DEEPFAKE_AUTHENTICATION_COMPLETED", "communication_id": "voice-1",
+        "media_type": "voice", "voice_deepfake_score": None, "modality_available": False,
+    }))
+    assert record.status == "ERROR"
+    assert record.overall_deepfake_score is None
+    published.assert_not_awaited()
+
+
+def test_real_zero_voice_score_remains_available(monkeypatch):
+    from src.module4_deepfake_auth import multimodal_fusion as fusion
+
+    record = CommunicationRecord(
+        communication_id="voice-2", source_type="voice",
+        sender_id="sender", recipient_id="recipient",
+    )
+
+    async def get_session():
+        yield object()
+
+    async def update_record(session, comm_id, values):
+        for key, value in values.items():
+            setattr(record, key, value)
+
+    monkeypatch.setattr(fusion, "get_session", get_session)
+    monkeypatch.setattr(fusion, "get_ingested_message", AsyncMock(return_value=record))
+    monkeypatch.setattr(fusion, "update_ingested_message", update_record)
+    published = AsyncMock()
+    monkeypatch.setattr(fusion.event_producer, "publish", published)
+    asyncio.run(fusion.MultimodalFusion().process_deepfake_result({
+        "event_type": "DEEPFAKE_AUTHENTICATION_COMPLETED", "communication_id": "voice-2",
+        "media_type": "voice", "voice_deepfake_score": 0.0, "modality_available": True,
+    }))
+    assert record.voice_deepfake_score == 0.0
+    assert published.await_args.args[1]["overall_deepfake_score"] == 0.0
+
+
+def test_decision_and_dashboard_read_deepfake_diagnostics(monkeypatch):
+    from src.module5_fusion_decision import decision_maker
+    from src.module6_monitoring_alerting import dashboard_api
+
+    diagnostics = {"individual_scores": {"video_score": 0.8}, "fused_modalities": ["video_score"]}
+    record = CommunicationRecord(
+        communication_id="comm-1", source_type="video",
+        sender_id="sender", recipient_id="recipient",
+        deepfake_diagnostics=json.dumps(diagnostics), fusion_details=json.dumps({"risk": 0.9}),
+    )
+
+    async def get_session():
+        yield SimpleNamespace(execute=AsyncMock(return_value=SimpleNamespace(
+            scalar_one_or_none=lambda: record,
+        )))
+
+    monkeypatch.setattr(decision_maker, "get_session", get_session)
+    monkeypatch.setattr(decision_maker, "get_ingested_message", AsyncMock(return_value=record))
+    monkeypatch.setattr(decision_maker, "update_ingested_message", AsyncMock())
+    maker = decision_maker.DecisionMaker()
+    maker._send_alert = AsyncMock()
+    asyncio.run(maker.make_decision({
+        "event_type": "FINAL_RISK_ASSESSMENT_COMPLETED", "communication_id": "comm-1",
+        "risk_level": "MEDIUM", "overall_risk_score": 0.9,
+        "fusion_details": {"risk": 0.9},
+    }))
+    assert maker._send_alert.await_args.args[-1]["deepfake_fusion_details"] == diagnostics
+
+    monkeypatch.setattr(dashboard_api, "get_session", get_session)
+    with dashboard_api.app.app_context():
+        response = asyncio.run(dashboard_api.get_communication_details("comm-1"))
+    assert response.get_json()["deepfake_fusion_details"] == diagnostics
+    assert response.get_json()["fusion_details"] == {"risk": 0.9}
