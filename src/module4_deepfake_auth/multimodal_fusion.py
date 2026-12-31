@@ -160,7 +160,7 @@ class MultimodalFusion:
             await update_ingested_message(session, comm_id, {
                 "deepfake_score": overall_deepfake_score,
                 "deepfake_fusion_artifacts": json.dumps(list(set(fused_artifacts))), # Remove duplicates
-                "deepfake_fusion_details": json.dumps(fusion_details)
+                "fusion_details": json.dumps(fusion_details)
             })
             logger.info(f"Communication {comm_id} - Overall Deepfake Score: {overall_deepfake_score:.4f}, Fused Artifacts: {list(set(fused_artifacts))} (DB updated)")
         except Exception as e:

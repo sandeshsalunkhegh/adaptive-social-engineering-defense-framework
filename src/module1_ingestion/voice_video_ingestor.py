@@ -4,6 +4,7 @@ from src.event_bus.producer import event_producer # Import the instance
 from src.utils.constants import TOPIC_INGESTION
 from src.utils.exceptions import EventBusError, IngestionError
 from datetime import datetime
+import base64
 import hashlib
 import os
 import asyncio

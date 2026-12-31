@@ -11,7 +11,12 @@ from src.event_bus.consumer import KafkaConsumer
 from src.event_bus.producer import event_producer
 from src.database.connection_manager import get_session
 from src.database.crud_operations import update_ingested_message
-from src.utils.constants import TOPIC_PROCESSED_MEDIA_COMMUNICATIONS, TOPIC_DEEPFAKE_AUTH_RESULTS
+from src.utils.constants import (
+    TOPIC_PROCESSED_MEDIA_COMMUNICATIONS,
+    TOPIC_DEEPFAKE_AUTH_RESULTS,
+    COMM_TYPE_VOICE,
+    COMM_TYPE_VIDEO,
+)
 from src.utils.exceptions import MediaProcessingError, DatabaseError, EventBusError, ModelLoadingError
 
 logger = get_logger(__name__)
@@ -143,9 +148,10 @@ class VoiceAuthenticator:
         event_type = message.get("event_type")
         comm_data = message.get("data")
 
-        # Only process messages that are specifically for voice analysis
-        if event_type != "MEDIA_FOR_ANALYSIS" or not comm_data or comm_data.get("comm_type") != "voice":
-            logger.debug(f"VoiceAuthenticator skipped event (not voice or wrong type): {event_type}")
+        # Process voice communications and video communications that may contain an audio track.
+        comm_type = comm_data.get("comm_type") if comm_data else None
+        if event_type != "MEDIA_FOR_ANALYSIS" or not comm_data or comm_type not in {COMM_TYPE_VOICE, COMM_TYPE_VIDEO}:
+            logger.debug(f"VoiceAuthenticator skipped event (unsupported type): {event_type}")
             return
 
         comm_id = comm_data.get("communication_id")

@@ -1,8 +1,7 @@
 # src/database/models.py
-from sqlmodel import SQLModel, Field, Relationship
-from typing import Optional, List, Dict, Any
+from sqlmodel import SQLModel, Field
+from typing import Optional
 from datetime import datetime
-import json # For handling JSON strings
 
 # Note: We're using SQLModel which internally uses SQLAlchemy and Pydantic.
 # It automatically provides `Base` for SQLAlchemy declarative models.
@@ -41,6 +40,7 @@ class CommunicationRecord(SQLModel, table=True):
     timestamp: Optional[datetime] = None # Original timestamp of the communication
     subject: Optional[str] = None # For email/chat
     text_content: Optional[str] = Field(default=None) # Full text content of the communication
+    message_metadata: Optional[str] = Field(default=None) # JSON string of communication metadata
     raw_data_path: Optional[str] = None # Path to stored raw media/data (e.g., S3 URL)
     processed_data_path: Optional[str] = None # Path to preprocessed media/data (e.g., S3 URL for transcripts, normalized audio/video)
     ingested_at: datetime = Field(default_factory=datetime.utcnow)
@@ -51,23 +51,32 @@ class CommunicationRecord(SQLModel, table=True):
     contextual_anomalies_detected: Optional[str] = Field(default=None) # JSON string of list of anomalies
     topic_drift_score: Optional[float] = None
     topic_drift_anomalies: Optional[str] = Field(default=None) # JSON string of list of anomalies
+    topic_drift_details: Optional[str] = Field(default=None) # JSON string of topic drift diagnostics
     
     # Module 3: Content Analysis
+    content_analysis_score: Optional[float] = None
+    content_anomalies_detected: Optional[str] = Field(default=None) # JSON string of content anomalies
     sentiment_score: Optional[float] = None
     sentiment_label: Optional[str] = None # e.g., POSITIVE, NEGATIVE, NEUTRAL
+    sentiment_details: Optional[str] = Field(default=None) # JSON string of sentiment diagnostics
     recognized_intent: Optional[str] = None
     intent_confidence: Optional[float] = None
+    intent_recognition_details: Optional[str] = Field(default=None) # JSON string of intent diagnostics
     extracted_entities: Optional[str] = Field(default=None) # JSON string of list of entities
     llm_analysis_score: Optional[float] = None # Score for LLM's assessment (e.g., probability of AI generation, content risk)
+    llm_analysis_anomalies: Optional[str] = Field(default=None) # JSON string of LLM anomalies
     llm_analysis_summary: Optional[str] = Field(default=None) # LLM's summary or key findings
 
     # Module 4: Deepfake Authentication
     image_deepfake_score: Optional[float] = None
     image_deepfake_artifacts: Optional[str] = Field(default=None) # JSON string of detected image artifacts
+    image_deepfake_details: Optional[str] = Field(default=None) # JSON string of image model diagnostics
     voice_deepfake_score: Optional[float] = None
     voice_deepfake_artifacts: Optional[str] = Field(default=None) # JSON string of detected voice artifacts
+    voice_deepfake_details: Optional[str] = Field(default=None) # JSON string of voice model diagnostics
     video_deepfake_score: Optional[float] = None
     video_deepfake_artifacts: Optional[str] = Field(default=None) # JSON string of detected video artifacts
+    video_deepfake_details: Optional[str] = Field(default=None) # JSON string of video model diagnostics
     is_deepfake: Optional[bool] = None # Overall fused deepfake status (True/False)
     overall_deepfake_score: Optional[float] = None # Fused deepfake score
     deepfake_fusion_artifacts: Optional[str] = Field(default=None) # JSON string of fused deepfake indicators
@@ -83,6 +92,7 @@ class CommunicationRecord(SQLModel, table=True):
     # Module 6: Response and SOAR Integration
     soar_incident_id: Optional[str] = None # ID from SOAR system if integrated
     counter_response: Optional[str] = None # Text of the counter-engagement response, if any
+    last_error: Optional[str] = None # Last operational error observed while handling this communication
 
     # Module 7: Human Review and Feedback
     human_review_status: str = Field(default="PENDING_REVIEW") # e.g., PENDING_REVIEW, REVIEWED

@@ -8,7 +8,7 @@ from src.utils.logger import get_logger
 from src.event_bus.consumer import KafkaConsumer
 from src.event_bus.producer import kafka_producer # To publish notification actions
 from src.database.connection_manager import get_session
-from src.database.crud_operations import get_ingested_message
+from src.database.crud_operations import get_ingested_message, update_ingested_message
 from src.database.models import CommunicationRecord
 from src.utils.constants import TOPIC_ALERTS, TOPIC_RESPONSE_ACTIONS, STATUS_USER_NOTIFIED, STATUS_ERROR
 from src.utils.exceptions import EventBusError, DatabaseError
