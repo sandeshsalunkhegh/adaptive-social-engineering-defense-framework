@@ -161,7 +161,10 @@ class VoiceAuthenticator:
 
         if not media_path:
             logger.error(f"Missing 'media_path' for voice communication ID: {comm_id}. Skipping.")
-            await self._publish_results(comm_id, 0.0, ["missing_media_path"], {"reason": "no_media_path"})
+            await self._publish_results(comm_id, 0.0, ["missing_media_path"], {
+                "reason": "no_media_path",
+                "available": False
+            })
             return
 
         logger.info(f"VoiceAuthenticator processing voice from: {media_path} (ID: {comm_id})")
@@ -172,7 +175,7 @@ class VoiceAuthenticator:
         voice_fake_score = 0.0
         detected_artifacts = []
         audio_duration_sec = 0.0
-        processing_details = {"processed_audio_path": media_path}
+        processing_details = {"processed_audio_path": media_path, "available": True}
 
         try:
             audio_data, sr = await self._load_audio_from_path(media_path)
@@ -187,10 +190,12 @@ class VoiceAuthenticator:
             logger.error(f"Media processing failed for voice {comm_id}: {e}", exc_info=True)
             detected_artifacts = ["audio_processing_failed"]
             processing_details["reason"] = str(e)
+            processing_details["available"] = False
         except Exception as e:
             logger.error(f"An unexpected error occurred during voice authentication for {comm_id}: {e}", exc_info=True)
             detected_artifacts = ["unexpected_error"]
             processing_details["reason"] = str(e)
+            processing_details["available"] = False
         finally:
             await self._publish_results(
                 comm_id,
@@ -223,7 +228,9 @@ class VoiceAuthenticator:
                 "communication_id": comm_id,
                 "media_type": "voice",
                 "voice_deepfake_score": score,
-                "detected_artifacts": artifacts
+                "detected_artifacts": artifacts,
+                "details": details,
+                "modality_available": details.get("available", True)
             }, key=comm_id)
             logger.info(f"Published voice deepfake results for {comm_id} to {TOPIC_DEEPFAKE_AUTH_RESULTS}")
         except Exception as e:

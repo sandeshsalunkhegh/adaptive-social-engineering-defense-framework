@@ -80,6 +80,7 @@ class CommunicationRecord(SQLModel, table=True):
     is_deepfake: Optional[bool] = None # Overall fused deepfake status (True/False)
     overall_deepfake_score: Optional[float] = None # Fused deepfake score
     deepfake_fusion_artifacts: Optional[str] = Field(default=None) # JSON string of fused deepfake indicators
+    deepfake_diagnostics: Optional[str] = Field(default=None) # JSON string of Module 4 fusion diagnostics
 
     # Module 5: Fusion and Decision
     overall_risk_score: Optional[float] = None

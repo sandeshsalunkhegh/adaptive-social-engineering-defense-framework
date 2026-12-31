@@ -27,7 +27,7 @@ async def create_communication_record(session: AsyncSession, record_data: Dict[s
                   'extracted_entities', 'llm_analysis_anomalies', 'image_deepfake_artifacts',
                   'image_deepfake_details', 'voice_deepfake_artifacts', 'voice_deepfake_details',
                   'video_deepfake_artifacts', 'video_deepfake_details', 'deepfake_fusion_artifacts',
-                  'deepfake_fusion_details', 'detected_threats', 'fusion_details']:
+                  'deepfake_fusion_details', 'deepfake_diagnostics', 'detected_threats', 'fusion_details']:
         if field in record_data and record_data[field] is not None:
             if isinstance(record_data[field], (list, dict)):
                 record_data[field] = json.dumps(record_data[field])
@@ -72,7 +72,7 @@ async def update_communication_record(session: AsyncSession, communication_id: s
                        'extracted_entities', 'llm_analysis_anomalies', 'image_deepfake_artifacts',
                        'image_deepfake_details', 'voice_deepfake_artifacts', 'voice_deepfake_details',
                        'video_deepfake_artifacts', 'video_deepfake_details', 'deepfake_fusion_artifacts',
-                       'deepfake_fusion_details', 'detected_threats', 'fusion_details'] and value is not None:
+                       'deepfake_fusion_details', 'deepfake_diagnostics', 'detected_threats', 'fusion_details'] and value is not None:
                 if isinstance(value, (list, dict)):
                     setattr(record, key, json.dumps(value))
                 else: # Assume it's already a string if not list/dict
