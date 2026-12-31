@@ -131,6 +131,10 @@ class DecisionMaker:
                     # Update the record with final decision details
                     governed_fusion_details = dict(fusion_details or {})
                     governed_fusion_details["governance_controls"] = governance
+                    governed_fusion_details["response_enforcement"] = {
+                        "intended_actions": list(governance.get("allowed_automated_actions", [])),
+                        "execution_status": "PENDING",
+                    }
                     update_fields = {
                         "overall_risk_score": overall_score,
                         "risk_level": risk_level,
@@ -142,7 +146,7 @@ class DecisionMaker:
                         current_status = STATUS_ALERTED
                         update_fields["status"] = STATUS_ALERTED
                         update_fields["is_deepfake"] = True if record.deepfake_score and record.deepfake_score >= 0.5 else False # Or based on explicit policy
-                        decision = "BLOCK_COMMUNICATION" if risk_level == "CRITICAL" else "GENERATE_ALERT"
+                        decision = "GENERATE_ALERT"
                     else:
                         current_status = STATUS_ANALYZED
                         update_fields["status"] = STATUS_ANALYZED

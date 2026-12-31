@@ -113,10 +113,10 @@ class CounterEngagementAgent:
 
         risk_level = message.get("risk_level", "UNKNOWN")
         detected_threats = message.get("detected_threats", [])
-        governance = message.get("governance")
-        if governance is None:
+        if "governance" not in message:
             policy_allows_counter = risk_level in ["CRITICAL", "HIGH"]
         else:
+            governance = message.get("governance")
             allowed_actions = governance.get("allowed_automated_actions") if isinstance(governance, dict) else None
             policy_allows_counter = isinstance(allowed_actions, list) and "counter_engage" in allowed_actions
 

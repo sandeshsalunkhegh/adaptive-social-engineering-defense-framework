@@ -98,10 +98,10 @@ class SOARIntegrator:
         overall_score = message.get("overall_score", 0.0)
         risk_level = message.get("risk_level", "UNKNOWN")
         detected_threats = message.get("detected_threats", [])
-        governance = message.get("governance")
-        if governance is None:
+        if "governance" not in message:
             policy_allows_soar = risk_level in ["CRITICAL", "HIGH"]
         else:
+            governance = message.get("governance")
             allowed_actions = governance.get("allowed_automated_actions") if isinstance(governance, dict) else None
             policy_allows_soar = isinstance(allowed_actions, list) and "soar" in allowed_actions
         

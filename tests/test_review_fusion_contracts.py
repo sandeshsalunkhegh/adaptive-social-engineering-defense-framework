@@ -282,6 +282,43 @@ def test_decision_maker_emits_governance_controls(monkeypatch):
     update_fields = update_mock.await_args.args[2]
     assert update_fields["decision"] == "GENERATE_ALERT"
     assert json.loads(update_fields["fusion_details"])["governance_controls"]["policy_version"] == "v1"
+    assert json.loads(update_fields["fusion_details"])["response_enforcement"]["execution_status"] == "PENDING"
+
+
+def test_decision_maker_critical_decision_is_alert_with_block_intent(monkeypatch):
+    from src.module5_fusion_decision import decision_maker
+
+    record = CommunicationRecord(
+        communication_id="gov-2", source_type="email",
+        sender_id="sender", recipient_id="recipient",
+        deepfake_diagnostics=json.dumps({}),
+    )
+
+    async def get_session():
+        yield object()
+
+    update_mock = AsyncMock(return_value=record)
+    monkeypatch.setattr(decision_maker, "get_session", get_session)
+    monkeypatch.setattr(decision_maker, "get_ingested_message", AsyncMock(return_value=record))
+    monkeypatch.setattr(decision_maker, "update_ingested_message", update_mock)
+
+    maker = decision_maker.DecisionMaker()
+    maker._send_alert = AsyncMock()
+    maker._trigger_automated_response = AsyncMock()
+    asyncio.run(maker.make_decision({
+        "event_type": "FINAL_RISK_ASSESSMENT_COMPLETED",
+        "communication_id": "gov-2",
+        "risk_level": "CRITICAL",
+        "overall_risk_score": 0.95,
+        "detected_threats": ["deepfake"],
+        "fusion_details": {"risk": 0.95},
+    }))
+
+    update_fields = update_mock.await_args.args[2]
+    assert update_fields["decision"] == "GENERATE_ALERT"
+    response_enforcement = json.loads(update_fields["fusion_details"])["response_enforcement"]
+    assert "block" in response_enforcement["intended_actions"]
+    assert response_enforcement["execution_status"] == "PENDING"
 
 
 def test_communication_blocker_respects_governance_actions(monkeypatch):
@@ -311,6 +348,16 @@ def test_communication_blocker_respects_governance_actions(monkeypatch):
     asyncio.run(blocker.handle_block_request(message))
     blocker._block_email.assert_awaited_once()
 
+    blocker._block_email.reset_mock()
+    message["governance"] = None
+    asyncio.run(blocker.handle_block_request(message))
+    blocker._block_email.assert_not_awaited()
+
+    blocker._block_email.reset_mock()
+    message.pop("governance")
+    asyncio.run(blocker.handle_block_request(message))
+    blocker._block_email.assert_awaited_once()
+
 
 def test_soar_integrator_respects_governance_actions(monkeypatch):
     from src.module6_monitoring_alerting import soar_integrator
@@ -330,6 +377,16 @@ def test_soar_integrator_respects_governance_actions(monkeypatch):
 
     asyncio.run(integrator.integrate_with_soar(message))
     integrator._create_soar_incident.assert_not_awaited()
+
+    integrator._create_soar_incident.reset_mock()
+    message["governance"] = None
+    asyncio.run(integrator.integrate_with_soar(message))
+    integrator._create_soar_incident.assert_not_awaited()
+
+    integrator._create_soar_incident.reset_mock()
+    message.pop("governance")
+    asyncio.run(integrator.integrate_with_soar(message))
+    integrator._create_soar_incident.assert_awaited_once()
 
 
 def test_counter_engagement_respects_governance_actions(monkeypatch):
@@ -354,3 +411,13 @@ def test_counter_engagement_respects_governance_actions(monkeypatch):
 
     asyncio.run(agent.handle_counter_engagement_trigger(message))
     agent._send_counter_response.assert_not_awaited()
+
+    agent._send_counter_response.reset_mock()
+    message["governance"] = None
+    asyncio.run(agent.handle_counter_engagement_trigger(message))
+    agent._send_counter_response.assert_not_awaited()
+
+    agent._send_counter_response.reset_mock()
+    message.pop("governance")
+    asyncio.run(agent.handle_counter_engagement_trigger(message))
+    agent._send_counter_response.assert_awaited_once()

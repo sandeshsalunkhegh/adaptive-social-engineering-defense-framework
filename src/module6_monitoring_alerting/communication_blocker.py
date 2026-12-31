@@ -101,10 +101,10 @@ class CommunicationBlocker:
             return
 
         risk_level = message.get("risk_level", "UNKNOWN")
-        governance = message.get("governance")
-        if governance is None:
+        if "governance" not in message:
             policy_allows_block = risk_level == "CRITICAL"
         else:
+            governance = message.get("governance")
             allowed_actions = governance.get("allowed_automated_actions") if isinstance(governance, dict) else None
             policy_allows_block = isinstance(allowed_actions, list) and "block" in allowed_actions
         
