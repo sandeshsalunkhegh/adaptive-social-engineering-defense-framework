@@ -98,11 +98,14 @@ class SOARIntegrator:
         overall_score = message.get("overall_score", 0.0)
         risk_level = message.get("risk_level", "UNKNOWN")
         detected_threats = message.get("detected_threats", [])
+        governance = message.get("governance", {})
+        allowed_actions = governance.get("allowed_automated_actions", [])
+        policy_allows_soar = "soar" in allowed_actions if isinstance(allowed_actions, list) and allowed_actions else risk_level in ["CRITICAL", "HIGH"]
         
         # Details should be comprehensive from DecisionMaker's alert
         comm_details = message.get("details", {}) 
 
-        if risk_level in ["CRITICAL", "HIGH"]: # Only create incidents for high-severity threats
+        if policy_allows_soar: # Only create incidents for policy-approved threats
             logger.info(f"SOARIntegrator preparing incident for {comm_id} (Risk: {risk_level})")
             
             soar_incident_id = await self._create_soar_incident(comm_id, risk_level, overall_score, detected_threats, comm_details)
@@ -125,7 +128,7 @@ class SOARIntegrator:
             else:
                 logger.error(f"SOAR incident creation failed for {comm_id}. DB not updated.")
         else:
-            logger.info(f"Communication {comm_id} is {risk_level}. No SOAR incident created.")
+            logger.info(f"Communication {comm_id} did not meet governance policy for SOAR escalation.")
 
     async def start(self):
         logger.info("SOARIntegrator started.")

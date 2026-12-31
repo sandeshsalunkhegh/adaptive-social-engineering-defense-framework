@@ -101,9 +101,12 @@ class CommunicationBlocker:
             return
 
         risk_level = message.get("risk_level", "UNKNOWN")
+        governance = message.get("governance", {})
+        allowed_actions = governance.get("allowed_automated_actions", [])
+        policy_allows_block = "block" in allowed_actions if isinstance(allowed_actions, list) and allowed_actions else risk_level == "CRITICAL"
         
         # Only block for critical threats and if explicitly enabled
-        if risk_level == "CRITICAL" and os.getenv("ENABLE_COMMUNICATION_BLOCKING", "False").lower() == "true":
+        if policy_allows_block and os.getenv("ENABLE_COMMUNICATION_BLOCKING", "False").lower() == "true":
             logger.info(f"CommunicationBlocker considering blocking for {comm_id} (Risk: {risk_level})")
             
             comm_details = message.get("details", {}) # Get full details from the alert message
@@ -136,7 +139,7 @@ class CommunicationBlocker:
             else:
                 logger.warning(f"Unsupported communication type for blocking: {comm_type} for {comm_id}. No action taken.")
         else:
-            logger.info(f"Communication {comm_id} is {risk_level} or blocking is not enabled. No blocking action triggered.")
+            logger.info(f"Communication {comm_id} did not meet governance/blocking policy. No blocking action triggered.")
 
     async def start(self):
         logger.info("CommunicationBlocker started.")

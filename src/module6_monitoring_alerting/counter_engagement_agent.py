@@ -113,9 +113,12 @@ class CounterEngagementAgent:
 
         risk_level = message.get("risk_level", "UNKNOWN")
         detected_threats = message.get("detected_threats", [])
+        governance = message.get("governance", {})
+        allowed_actions = governance.get("allowed_automated_actions", [])
+        policy_allows_counter = "counter_engage" in allowed_actions if isinstance(allowed_actions, list) and allowed_actions else risk_level in ["CRITICAL", "HIGH"]
 
         # Only counter-engage for HIGH or CRITICAL threats, and if explicitly allowed/configured
-        if risk_level in ["CRITICAL", "HIGH"] and os.getenv("ENABLE_COUNTER_ENGAGEMENT", "False").lower() == "true":
+        if policy_allows_counter and os.getenv("ENABLE_COUNTER_ENGAGEMENT", "False").lower() == "true":
             logger.info(f"CounterEngagementAgent considering action for {comm_id} (Risk: {risk_level})")
             
             comm_details = message.get("details", {}) # Get full details from the alert message
@@ -152,7 +155,7 @@ class CounterEngagementAgent:
                 comm_type
             )
         else:
-            logger.info(f"Communication {comm_id} is {risk_level} or counter-engagement not enabled. No action triggered.")
+            logger.info(f"Communication {comm_id} did not meet governance policy for counter-engagement.")
 
     async def start(self):
         logger.info("CounterEngagementAgent started.")

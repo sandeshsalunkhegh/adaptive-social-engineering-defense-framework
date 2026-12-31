@@ -11,6 +11,7 @@ The Adaptive Social Engineering Defense Framework is a real-time, AI-driven syst
 - **Multi-Modal Analysis**: Text, image, voice, and video communication analysis
 - **AI-Powered Detection**: State-of-the-art deepfake detection and NLP analysis
 - **Behavioral Biometrics**: Advanced behavioral pattern recognition
+- **Governance Controls**: Centralized policy gating for alerting, blocking, SOAR, and counter-engagement actions
 - **Scalable Architecture**: Event-driven processing with Kafka and PostgreSQL
 - **Comprehensive Testing**: Full test suite with performance and security validation
 
@@ -167,7 +168,7 @@ Advanced AI models for deepfake detection:
 ### 5. Decision Engine
 Fuses results and makes final decisions:
 - **Fusion Engine**: `src/module5_fusion_decision/fusion_engine.py`
-- **Decision Maker**: `src/module5_fusion_decision/decision_maker.py`
+- **Decision Maker**: `src/module5_fusion_decision/decision_maker.py` (includes governance policy controls for downstream automated actions)
 - **Score Aggregator**: `src/module5_fusion_decision/score_aggregator.py`
 - **Threat Classifier**: `src/module5_fusion_decision/threat_classifier.py`
 - **Explainability Generator**: `src/module5_fusion_decision/explainability_generator.py`

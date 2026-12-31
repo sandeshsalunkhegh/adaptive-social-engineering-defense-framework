@@ -243,3 +243,70 @@ def test_decision_and_dashboard_read_deepfake_diagnostics(monkeypatch):
         response = asyncio.run(dashboard_api.get_communication_details("comm-1"))
     assert response.get_json()["deepfake_fusion_details"] == diagnostics
     assert response.get_json()["fusion_details"] == {"risk": 0.9}
+
+
+def test_decision_maker_emits_governance_controls(monkeypatch):
+    from src.module5_fusion_decision import decision_maker
+
+    record = CommunicationRecord(
+        communication_id="gov-1", source_type="email",
+        sender_id="sender", recipient_id="recipient",
+        deepfake_diagnostics=json.dumps({}),
+    )
+
+    async def get_session():
+        yield object()
+
+    update_mock = AsyncMock(return_value=record)
+    monkeypatch.setattr(decision_maker, "get_session", get_session)
+    monkeypatch.setattr(decision_maker, "get_ingested_message", AsyncMock(return_value=record))
+    monkeypatch.setattr(decision_maker, "update_ingested_message", update_mock)
+
+    maker = decision_maker.DecisionMaker()
+    maker._send_alert = AsyncMock()
+    maker._trigger_automated_response = AsyncMock()
+    asyncio.run(maker.make_decision({
+        "event_type": "FINAL_RISK_ASSESSMENT_COMPLETED",
+        "communication_id": "gov-1",
+        "risk_level": "HIGH",
+        "overall_risk_score": 0.82,
+        "detected_threats": ["phishing"],
+        "fusion_details": {"risk": 0.82},
+    }))
+
+    governance = maker._send_alert.await_args.args[-1]
+    assert governance["policy_version"] == "v1"
+    assert governance["requires_human_review"] is True
+    assert set(governance["allowed_automated_actions"]) == {"alert", "soar", "counter_engage"}
+
+    update_fields = update_mock.await_args.args[2]
+    assert update_fields["decision"] == "GENERATE_ALERT"
+    assert json.loads(update_fields["fusion_details"])["governance_controls"]["policy_version"] == "v1"
+
+
+def test_communication_blocker_respects_governance_actions(monkeypatch):
+    from src.module6_monitoring_alerting import communication_blocker
+
+    monkeypatch.setenv("ENABLE_COMMUNICATION_BLOCKING", "true")
+    blocker = communication_blocker.CommunicationBlocker()
+    blocker._block_email = AsyncMock()
+
+    message = {
+        "event_type": "SECURITY_ALERT",
+        "communication_id": "gov-block-1",
+        "risk_level": "CRITICAL",
+        "governance": {"allowed_automated_actions": ["alert"]},
+        "details": {
+            "comm_type": "email",
+            "sender_id": "sender@test.com",
+            "recipient_id": "recipient@test.com",
+            "subject": "Test",
+        },
+    }
+
+    asyncio.run(blocker.handle_block_request(message))
+    blocker._block_email.assert_not_awaited()
+
+    message["governance"]["allowed_automated_actions"] = ["alert", "block"]
+    asyncio.run(blocker.handle_block_request(message))
+    blocker._block_email.assert_awaited_once()

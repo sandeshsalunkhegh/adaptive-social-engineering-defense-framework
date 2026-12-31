@@ -1,6 +1,7 @@
 # src/module5_fusion_decision/decision_maker.py
 import json
 import asyncio
+from typing import Dict, List
 
 from src.utils.logger import get_logger
 from src.event_bus.consumer import KafkaConsumer
@@ -24,7 +25,7 @@ class DecisionMaker:
         self.consumer_task: asyncio.Task = None
         logger.info(f"DecisionMaker initialized, listening for {TOPIC_FUSED_DEEPFAKE_RESULTS}.")
 
-    async def _send_alert(self, comm_id: str, risk_level: str, overall_score: float, detected_threats: list, comm_details: dict):
+    async def _send_alert(self, comm_id: str, risk_level: str, overall_score: float, detected_threats: list, comm_details: dict, governance: dict):
         """
         Publishes an alert message to the Kafka TOPIC_ALERTS topic.
         """
@@ -34,7 +35,8 @@ class DecisionMaker:
             "risk_level": risk_level,
             "overall_score": overall_score,
             "detected_threats": detected_threats,
-            "details": comm_details
+            "details": comm_details,
+            "governance": governance,
         }
         
         try:
@@ -50,15 +52,35 @@ class DecisionMaker:
         # - SIEM (Splunk, Elastic, Sentinel): specific APIs/SDKs
         # - Incident Management System (ServiceNow, Jira): API calls
 
-    async def _trigger_automated_response(self, comm_id: str, risk_level: str, comm_details: dict):
+    def _build_governance_controls(self, risk_level: str) -> Dict[str, List[str]]:
+        """
+        Creates centralized governance controls for downstream automation.
+        """
+        allowed_actions: List[str] = []
+        if risk_level in ["CRITICAL", "HIGH", "MEDIUM"]:
+            allowed_actions.append("alert")
+        if risk_level in ["CRITICAL", "HIGH"]:
+            allowed_actions.extend(["soar", "counter_engage"])
+        if risk_level == "CRITICAL":
+            allowed_actions.append("block")
+
+        return {
+            "policy_version": "v1",
+            "requires_human_review": risk_level in ["CRITICAL", "HIGH"],
+            "allowed_automated_actions": allowed_actions,
+        }
+
+    async def _trigger_automated_response(self, comm_id: str, risk_level: str, comm_details: dict, governance: dict):
         """Simulates triggering an automated response based on risk level."""
         response_triggered = False
-        if risk_level == "CRITICAL":
+        allowed_actions = set(governance.get("allowed_automated_actions", []))
+
+        if risk_level == "CRITICAL" and "block" in allowed_actions:
             logger.warning(f"AUTOMATED RESPONSE: Initiating quarantine/block for communication ID: {comm_id}")
             # Example: Publish to a "quarantine_action" topic
             # await kafka_producer.publish("quarantine_actions", {"comm_id": comm_id, "action": "quarantine"})
             response_triggered = True
-        elif risk_level == "HIGH":
+        elif risk_level == "HIGH" and "counter_engage" in allowed_actions:
             logger.warning(f"AUTOMATED RESPONSE: Flagging for immediate human review for communication ID: {comm_id}")
             # Example: Publish to a "human_review_queue" topic
             # await kafka_producer.publish("human_review_queue", {"comm_id": comm_id, "priority": "high"})
@@ -81,6 +103,7 @@ class DecisionMaker:
         risk_level = message.get("risk_level", "UNKNOWN")
         detected_threats = message.get("detected_threats", [])
         fusion_details = message.get("fusion_details", {}) # Get full fusion details
+        governance = self._build_governance_controls(risk_level)
 
         logger.info(f"DecisionMaker processing final risk for {comm_id}: {risk_level} (Score: {overall_score:.4f})")
 
@@ -100,25 +123,34 @@ class DecisionMaker:
                         "processed_data_path": record.processed_data_path,
                         "communication_id": record.communication_id,
                         "deepfake_score": record.deepfake_score, # Include final deepfake score
-                        "deepfake_fusion_details": json.loads(record.deepfake_diagnostics) if record.deepfake_diagnostics else {}
+                        "deepfake_fusion_details": json.loads(record.deepfake_diagnostics) if record.deepfake_diagnostics else {},
+                        "governance": governance,
                     }
                     
+                    decision = "NO_ACTION"
                     # Update the record with final decision details
+                    governed_fusion_details = dict(fusion_details or {})
+                    governed_fusion_details["governance_controls"] = governance
                     update_fields = {
                         "overall_risk_score": overall_score,
                         "risk_level": risk_level,
                         "detected_threats": json.dumps(detected_threats),
-                        "fusion_details": json.dumps(fusion_details), # Store comprehensive fusion details
+                        "fusion_details": json.dumps(governed_fusion_details), # Store comprehensive fusion details
                     }
 
                     if risk_level in ["CRITICAL", "HIGH", "MEDIUM"]:
                         current_status = STATUS_ALERTED
                         update_fields["status"] = STATUS_ALERTED
                         update_fields["is_deepfake"] = True if record.deepfake_score and record.deepfake_score >= 0.5 else False # Or based on explicit policy
+                        decision = "BLOCK_COMMUNICATION" if risk_level == "CRITICAL" else "GENERATE_ALERT"
                     else:
                         current_status = STATUS_ANALYZED
                         update_fields["status"] = STATUS_ANALYZED
                         update_fields["is_deepfake"] = False
+                        if risk_level == "LOW":
+                            decision = "MONITOR_COMMUNICATION"
+
+                    update_fields["decision"] = decision
                     
                     await update_ingested_message(session, comm_id, update_fields)
                     logger.info(f"Communication {comm_id} DB record updated with final decision and status '{current_status}'.")
@@ -137,13 +169,13 @@ class DecisionMaker:
         finally:
             # 1. Generate Alert
             if risk_level in ["CRITICAL", "HIGH", "MEDIUM"]:
-                await self._send_alert(comm_id, risk_level, overall_score, detected_threats, comm_details)
+                await self._send_alert(comm_id, risk_level, overall_score, detected_threats, comm_details, governance)
             else:
                 logger.info(f"Communication {comm_id} is {risk_level}. No alert generated.")
 
             # 2. Trigger Automated Response (if applicable)
             if risk_level in ["CRITICAL", "HIGH"]:
-                await self._trigger_automated_response(comm_id, risk_level, comm_details)
+                await self._trigger_automated_response(comm_id, risk_level, comm_details, governance)
 
 
     async def start(self):
