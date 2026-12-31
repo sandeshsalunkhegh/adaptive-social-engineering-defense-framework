@@ -9,14 +9,34 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from sqlalchemy import create_engine, inspect, text
-from sqlmodel import Session, SQLModel, select
 
-from src.database.connection_manager import (
-    COMMUNICATION_RECORD_MIGRATIONS,
-    _migrate_communication_record_columns,
-)
-from src.database.models import CommunicationRecord
+
+@pytest.fixture(scope="module", autouse=True)
+def database_dependencies():
+    prefixes = ("sqlmodel", "sqlalchemy.ext.asyncio", "sqlalchemy.future", "src.database.")
+    saved = {
+        name: module for name, module in sys.modules.items()
+        if any(name == prefix or name.startswith(prefix + ".") for prefix in prefixes[:-1])
+        or name.startswith("src.database.")
+    }
+    if "sqlmodel" in saved and not hasattr(saved["sqlmodel"], "Session"):
+        for name in saved:
+            sys.modules.pop(name, None)
+    global create_engine, inspect, text, Session, SQLModel, select
+    global COMMUNICATION_RECORD_MIGRATIONS, _migrate_communication_record_columns, CommunicationRecord
+    from sqlalchemy import create_engine, inspect, text
+    from sqlmodel import Session, SQLModel, select
+    from src.database.connection_manager import (
+        COMMUNICATION_RECORD_MIGRATIONS,
+        _migrate_communication_record_columns,
+    )
+    from src.database.models import CommunicationRecord
+    yield
+    for name in list(sys.modules):
+        if (any(name == prefix or name.startswith(prefix + ".") for prefix in prefixes[:-1])
+                or name.startswith("src.database.")):
+            sys.modules.pop(name, None)
+    sys.modules.update(saved)
 
 
 def test_existing_database_migration_preserves_records():
