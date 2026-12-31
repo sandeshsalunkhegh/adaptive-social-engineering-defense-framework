@@ -101,9 +101,12 @@ class CommunicationBlocker:
             return
 
         risk_level = message.get("risk_level", "UNKNOWN")
-        governance = message.get("governance", {})
-        allowed_actions = governance.get("allowed_automated_actions", [])
-        policy_allows_block = "block" in allowed_actions if isinstance(allowed_actions, list) and allowed_actions else risk_level == "CRITICAL"
+        governance = message.get("governance")
+        if governance is None:
+            policy_allows_block = risk_level == "CRITICAL"
+        else:
+            allowed_actions = governance.get("allowed_automated_actions") if isinstance(governance, dict) else None
+            policy_allows_block = isinstance(allowed_actions, list) and "block" in allowed_actions
         
         # Only block for critical threats and if explicitly enabled
         if policy_allows_block and os.getenv("ENABLE_COMMUNICATION_BLOCKING", "False").lower() == "true":

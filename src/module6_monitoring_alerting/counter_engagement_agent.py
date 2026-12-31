@@ -113,9 +113,12 @@ class CounterEngagementAgent:
 
         risk_level = message.get("risk_level", "UNKNOWN")
         detected_threats = message.get("detected_threats", [])
-        governance = message.get("governance", {})
-        allowed_actions = governance.get("allowed_automated_actions", [])
-        policy_allows_counter = "counter_engage" in allowed_actions if isinstance(allowed_actions, list) and allowed_actions else risk_level in ["CRITICAL", "HIGH"]
+        governance = message.get("governance")
+        if governance is None:
+            policy_allows_counter = risk_level in ["CRITICAL", "HIGH"]
+        else:
+            allowed_actions = governance.get("allowed_automated_actions") if isinstance(governance, dict) else None
+            policy_allows_counter = isinstance(allowed_actions, list) and "counter_engage" in allowed_actions
 
         # Only counter-engage for HIGH or CRITICAL threats, and if explicitly allowed/configured
         if policy_allows_counter and os.getenv("ENABLE_COUNTER_ENGAGEMENT", "False").lower() == "true":

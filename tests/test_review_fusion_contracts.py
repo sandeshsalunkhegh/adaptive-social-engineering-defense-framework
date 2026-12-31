@@ -236,7 +236,7 @@ def test_decision_and_dashboard_read_deepfake_diagnostics(monkeypatch):
         "risk_level": "MEDIUM", "overall_risk_score": 0.9,
         "fusion_details": {"risk": 0.9},
     }))
-    assert maker._send_alert.await_args.args[-1]["deepfake_fusion_details"] == diagnostics
+    assert maker._send_alert.await_args.args[4]["deepfake_fusion_details"] == diagnostics
 
     monkeypatch.setattr(dashboard_api, "get_session", get_session)
     with dashboard_api.app.app_context():
@@ -310,3 +310,47 @@ def test_communication_blocker_respects_governance_actions(monkeypatch):
     message["governance"]["allowed_automated_actions"] = ["alert", "block"]
     asyncio.run(blocker.handle_block_request(message))
     blocker._block_email.assert_awaited_once()
+
+
+def test_soar_integrator_respects_governance_actions(monkeypatch):
+    from src.module6_monitoring_alerting import soar_integrator
+
+    integrator = soar_integrator.SOARIntegrator()
+    integrator._create_soar_incident = AsyncMock(return_value="INC-1")
+
+    message = {
+        "event_type": "SECURITY_ALERT",
+        "communication_id": "gov-soar-1",
+        "risk_level": "HIGH",
+        "overall_score": 0.8,
+        "detected_threats": ["phishing"],
+        "governance": {"allowed_automated_actions": []},
+        "details": {},
+    }
+
+    asyncio.run(integrator.integrate_with_soar(message))
+    integrator._create_soar_incident.assert_not_awaited()
+
+
+def test_counter_engagement_respects_governance_actions(monkeypatch):
+    from src.module6_monitoring_alerting import counter_engagement_agent
+
+    monkeypatch.setenv("ENABLE_COUNTER_ENGAGEMENT", "true")
+    agent = counter_engagement_agent.CounterEngagementAgent()
+    agent._send_counter_response = AsyncMock()
+
+    message = {
+        "event_type": "SECURITY_ALERT",
+        "communication_id": "gov-counter-1",
+        "risk_level": "HIGH",
+        "detected_threats": ["phishing"],
+        "governance": {"allowed_automated_actions": ["alert"]},
+        "details": {
+            "sender_id": "sender@test.com",
+            "recipient_id": "recipient@test.com",
+            "comm_type": "email",
+        },
+    }
+
+    asyncio.run(agent.handle_counter_engagement_trigger(message))
+    agent._send_counter_response.assert_not_awaited()
