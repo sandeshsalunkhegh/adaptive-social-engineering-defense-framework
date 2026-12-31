@@ -20,7 +20,7 @@ class ThreatEvent(SQLModel, table=True):
     severity_score: float = Field(default=0.0) # A specific score for this threat event
     threat_level: str # e.g., 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'BENIGN'
     description: Optional[str] = None
-    details: Optional[str] = Field(default=None, sa_column_kwargs={"type": json.dumps}) # Store JSON string of additional info
+    details: Optional[str] = Field(default=None) # Store JSON string of additional info
 
     class Config:
         json_encoders = {datetime: lambda dt: dt.isoformat()} # For Pydantic serialization
@@ -40,7 +40,7 @@ class CommunicationRecord(SQLModel, table=True):
     recipient_id: str = Field(nullable=False) # Normalized recipient identifier
     timestamp: Optional[datetime] = None # Original timestamp of the communication
     subject: Optional[str] = None # For email/chat
-    text_content: Optional[str] = Field(default=None, sa_column_kwargs={"type": str}) # Full text content of the communication
+    text_content: Optional[str] = Field(default=None) # Full text content of the communication
     raw_data_path: Optional[str] = None # Path to stored raw media/data (e.g., S3 URL)
     processed_data_path: Optional[str] = None # Path to preprocessed media/data (e.g., S3 URL for transcripts, normalized audio/video)
     ingested_at: datetime = Field(default_factory=datetime.utcnow)
@@ -48,36 +48,36 @@ class CommunicationRecord(SQLModel, table=True):
 
     # Module 2: Contextual Anomaly Detection
     contextual_anomaly_score: Optional[float] = None
-    contextual_anomalies_detected: Optional[str] = Field(default=None, sa_column_kwargs={"type": json.dumps}) # JSON string of list of anomalies
+    contextual_anomalies_detected: Optional[str] = Field(default=None) # JSON string of list of anomalies
     topic_drift_score: Optional[float] = None
-    topic_drift_anomalies: Optional[str] = Field(default=None, sa_column_kwargs={"type": json.dumps}) # JSON string of list of anomalies
+    topic_drift_anomalies: Optional[str] = Field(default=None) # JSON string of list of anomalies
     
     # Module 3: Content Analysis
     sentiment_score: Optional[float] = None
     sentiment_label: Optional[str] = None # e.g., POSITIVE, NEGATIVE, NEUTRAL
     recognized_intent: Optional[str] = None
     intent_confidence: Optional[float] = None
-    extracted_entities: Optional[str] = Field(default=None, sa_column_kwargs={"type": json.dumps}) # JSON string of list of entities
+    extracted_entities: Optional[str] = Field(default=None) # JSON string of list of entities
     llm_analysis_score: Optional[float] = None # Score for LLM's assessment (e.g., probability of AI generation, content risk)
-    llm_analysis_summary: Optional[str] = Field(default=None, sa_column_kwargs={"type": str}) # LLM's summary or key findings
+    llm_analysis_summary: Optional[str] = Field(default=None) # LLM's summary or key findings
 
     # Module 4: Deepfake Authentication
     image_deepfake_score: Optional[float] = None
-    image_deepfake_artifacts: Optional[str] = Field(default=None, sa_column_kwargs={"type": json.dumps}) # JSON string of detected image artifacts
+    image_deepfake_artifacts: Optional[str] = Field(default=None) # JSON string of detected image artifacts
     voice_deepfake_score: Optional[float] = None
-    voice_deepfake_artifacts: Optional[str] = Field(default=None, sa_column_kwargs={"type": json.dumps}) # JSON string of detected voice artifacts
+    voice_deepfake_artifacts: Optional[str] = Field(default=None) # JSON string of detected voice artifacts
     video_deepfake_score: Optional[float] = None
-    video_deepfake_artifacts: Optional[str] = Field(default=None, sa_column_kwargs={"type": json.dumps}) # JSON string of detected video artifacts
+    video_deepfake_artifacts: Optional[str] = Field(default=None) # JSON string of detected video artifacts
     is_deepfake: Optional[bool] = None # Overall fused deepfake status (True/False)
     overall_deepfake_score: Optional[float] = None # Fused deepfake score
-    deepfake_fusion_artifacts: Optional[str] = Field(default=None, sa_column_kwargs={"type": json.dumps}) # JSON string of fused deepfake indicators
+    deepfake_fusion_artifacts: Optional[str] = Field(default=None) # JSON string of fused deepfake indicators
 
     # Module 5: Fusion and Decision
     overall_risk_score: Optional[float] = None
     risk_level: str = Field(default="BENIGN") # e.g., BENIGN, LOW, MEDIUM, HIGH, CRITICAL (using constants)
-    detected_threats: Optional[str] = Field(default=None, sa_column_kwargs={"type": json.dumps}) # JSON string of all specific threats found (e.g., ["PHISHING", "DEEPFAKE_VOICE"])
+    detected_threats: Optional[str] = Field(default=None) # JSON string of all specific threats found (e.g., ["PHISHING", "DEEPFAKE_VOICE"])
     decision: str = Field(default="NO_ACTION") # e.g., BLOCK_COMMUNICATION, GENERATE_ALERT, MONITOR_COMMUNICATION, NO_ACTION (using constants)
-    fusion_details: Optional[str] = Field(default=None, sa_column_kwargs={"type": json.dumps}) # JSON string of detailed fusion logic/scores
+    fusion_details: Optional[str] = Field(default=None) # JSON string of detailed fusion logic/scores
     processed_at: datetime = Field(default_factory=datetime.utcnow) # When final decision was made
 
     # Module 6: Response and SOAR Integration

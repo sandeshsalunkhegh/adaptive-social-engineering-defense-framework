@@ -67,7 +67,6 @@ services:
     container_name: ase_orchestrator
     ports:
       - "8000:8000"
-      - "5000:5000"
       - "5001:5001"
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -94,8 +93,7 @@ services:
 
       BASELINE_HISTORY_DAYS: ${BASELINE_HISTORY_DAYS:-30}
 
-      DASHBOARD_API_HOST: 0.0.0.0
-      DASHBOARD_API_PORT: 5000
+      DASHBOARD_BASE_URL: ${DASHBOARD_BASE_URL:-http://localhost:8000/dashboard}
       HUMAN_REVIEW_API_HOST: 0.0.0.0
       HUMAN_REVIEW_API_PORT: 5001
 

@@ -25,6 +25,19 @@ PROCESSED_MEDIA_DIR = "data/processed_media"
 os.makedirs(PROCESSED_MEDIA_DIR, exist_ok=True)
 
 
+def _analysis_event(comm_data: dict, media_path, metadata: dict) -> dict:
+    data = {**comm_data, "media_path": media_path, "metadata": metadata}
+    is_media = comm_data["comm_type"] in [COMM_TYPE_VIDEO, COMM_TYPE_VOICE, COMM_TYPE_IMAGE]
+    return {
+        "event_type": "MEDIA_FOR_ANALYSIS" if is_media else "TEXT_FOR_ANALYSIS",
+        "communication_id": comm_data["communication_id"],
+        "comm_type": comm_data["comm_type"],
+        "media_path": media_path,
+        "metadata": metadata,
+        "data": data,
+    }
+
+
 class Preprocessor:
     def __init__(self):
         self.consumer: KafkaConsumer = None
@@ -121,13 +134,9 @@ class Preprocessor:
 
                 # Publish to next stage if a topic is determined
                 if next_topic:
-                    await event_producer.publish(next_topic, {
-                        "event_type": "MEDIA_FOR_ANALYSIS" if comm_type in [COMM_TYPE_VIDEO, COMM_TYPE_VOICE, COMM_TYPE_IMAGE] else "TEXT_FOR_ANALYSIS",
-                        "communication_id": comm_id,
-                        "comm_type": comm_type,
-                        "media_path": processed_media_path, # This is the path the authenticators will use
-                        "metadata": metadata # Pass along any relevant metadata, including test_deepfake_marker
-                    }, key=comm_id)
+                    await event_producer.publish(
+                        next_topic, _analysis_event(comm_data, processed_media_path, metadata), key=comm_id
+                    )
                     logger.info(f"Published communication {comm_id} to '{next_topic}' for further analysis.")
 
         except (MediaProcessingError, DatabaseError, EventBusError) as e:
@@ -250,13 +259,9 @@ async def handle_raw_communication(message: dict):
 
             # Publish to next stage if a topic is determined
             if next_topic:
-                await event_producer.publish(next_topic, {
-                    "event_type": "MEDIA_FOR_ANALYSIS" if comm_type in [COMM_TYPE_VIDEO, COMM_TYPE_VOICE, COMM_TYPE_IMAGE] else "TEXT_FOR_ANALYSIS",
-                    "communication_id": comm_id,
-                    "comm_type": comm_type,
-                    "media_path": processed_media_path,
-                    "metadata": metadata
-                }, key=comm_id.encode())
+                await event_producer.publish(
+                    next_topic, _analysis_event(comm_data, processed_media_path, metadata), key=comm_id.encode()
+                )
                 logger.info(f"Published communication {comm_id} to '{next_topic}' for further analysis.")
 
     except (MediaProcessingError, DatabaseError, EventBusError) as e:

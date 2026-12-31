@@ -84,7 +84,7 @@ docker compose up --build -d
 
 Once all services are running:
 - **ASE Orchestrator Health**: `http://localhost:8000/health`
-- **Dashboard API**: `http://localhost:5000/docs`
+- **Dashboard API**: `http://localhost:8000/dashboard/docs`
 - **Human Review API**: `http://localhost:5001/docs`
 - **PostgreSQL Database**: `localhost:5432`
 
@@ -301,7 +301,7 @@ docker compose run --rm ase_orchestrator pytest
 - **System Health**: Service status and performance metrics
 - **Alert Management**: Real-time fraud alerts and notifications
 - **Analytics**: Processing statistics and detection rates
-- **User Interface**: Web-based dashboard at `http://localhost:5000`
+- **Dashboard API**: `http://localhost:8000/dashboard`
 
 ### Performance Monitoring
 - **Processing Metrics**: Speed, throughput, and latency
