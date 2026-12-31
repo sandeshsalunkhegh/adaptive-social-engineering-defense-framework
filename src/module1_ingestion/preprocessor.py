@@ -148,7 +148,7 @@ class Preprocessor:
                 async for session in get_session():
                     await update_ingested_message(session, comm_id, {
                         "status": STATUS_ERROR,
-                        "deepfake_fusion_details": json.dumps({"error": error_reason, "stage": "preprocessor"})
+                        "fusion_details": json.dumps({"error": error_reason, "stage": "preprocessor"})
                     })
             except Exception as db_e:
                 logger.critical(f"Failed to update DB with ERROR status for {comm_id} after preprocessor failure: {db_e}", exc_info=True)
@@ -161,7 +161,7 @@ class Preprocessor:
                 async for session in get_session():
                     await update_ingested_message(session, comm_id, {
                         "status": STATUS_ERROR,
-                        "deepfake_fusion_details": json.dumps({"error": error_reason, "stage": "preprocessor"})
+                        "fusion_details": json.dumps({"error": error_reason, "stage": "preprocessor"})
                     })
             except Exception as db_e:
                 logger.critical(f"Failed to update DB with ERROR status for {comm_id} after unhandled preprocessor failure: {db_e}", exc_info=True)

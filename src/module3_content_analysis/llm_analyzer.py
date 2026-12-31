@@ -110,7 +110,9 @@ class LLMAnalyzer:
             async for session in get_session():
                 await update_ingested_message(session, comm_id, {
                     "llm_analysis_score": score,
+                    "content_analysis_score": score,
                     "llm_analysis_anomalies": json.dumps(anomalies), # Store as JSON string
+                    "content_anomalies_detected": json.dumps(anomalies),
                     "llm_analysis_summary": summary # Store LLM's summarized findings
                 })
             logger.info(f"[{comm_id}] DB Updated - LLM Analysis Score: {score:.4f}, Anomalies: {anomalies}")

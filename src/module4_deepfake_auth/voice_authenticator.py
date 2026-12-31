@@ -4,6 +4,7 @@ import soundfile as sf # To read and write audio files
 import numpy as np
 import json
 import asyncio # For async operations
+from typing import Optional
 
 # Import custom modules
 from src.utils.logger import get_logger
@@ -11,7 +12,12 @@ from src.event_bus.consumer import KafkaConsumer
 from src.event_bus.producer import event_producer
 from src.database.connection_manager import get_session
 from src.database.crud_operations import update_ingested_message
-from src.utils.constants import TOPIC_PROCESSED_MEDIA_COMMUNICATIONS, TOPIC_DEEPFAKE_AUTH_RESULTS
+from src.utils.constants import (
+    TOPIC_PROCESSED_MEDIA_COMMUNICATIONS,
+    TOPIC_DEEPFAKE_AUTH_RESULTS,
+    COMM_TYPE_VOICE,
+    COMM_TYPE_VIDEO,
+)
 from src.utils.exceptions import MediaProcessingError, DatabaseError, EventBusError, ModelLoadingError
 
 logger = get_logger(__name__)
@@ -143,9 +149,10 @@ class VoiceAuthenticator:
         event_type = message.get("event_type")
         comm_data = message.get("data")
 
-        # Only process messages that are specifically for voice analysis
-        if event_type != "MEDIA_FOR_ANALYSIS" or not comm_data or comm_data.get("comm_type") != "voice":
-            logger.debug(f"VoiceAuthenticator skipped event (not voice or wrong type): {event_type}")
+        # Process voice communications and video communications that may contain an audio track.
+        comm_type = comm_data.get("comm_type") if comm_data else None
+        if event_type != "MEDIA_FOR_ANALYSIS" or not comm_data or comm_type not in {COMM_TYPE_VOICE, COMM_TYPE_VIDEO}:
+            logger.debug(f"VoiceAuthenticator skipped event (unsupported type): {event_type}")
             return
 
         comm_id = comm_data.get("communication_id")
@@ -155,7 +162,10 @@ class VoiceAuthenticator:
 
         if not media_path:
             logger.error(f"Missing 'media_path' for voice communication ID: {comm_id}. Skipping.")
-            await self._publish_results(comm_id, 0.0, ["missing_media_path"], {"reason": "no_media_path"})
+            await self._publish_results(comm_id, None, ["missing_media_path"], {
+                "reason": "no_media_path",
+                "available": False
+            })
             return
 
         logger.info(f"VoiceAuthenticator processing voice from: {media_path} (ID: {comm_id})")
@@ -163,10 +173,10 @@ class VoiceAuthenticator:
         audio_data = None
         sr = 0
         features = {}
-        voice_fake_score = 0.0
+        voice_fake_score = None
         detected_artifacts = []
         audio_duration_sec = 0.0
-        processing_details = {"processed_audio_path": media_path}
+        processing_details = {"processed_audio_path": media_path, "available": True}
 
         try:
             audio_data, sr = await self._load_audio_from_path(media_path)
@@ -181,10 +191,12 @@ class VoiceAuthenticator:
             logger.error(f"Media processing failed for voice {comm_id}: {e}", exc_info=True)
             detected_artifacts = ["audio_processing_failed"]
             processing_details["reason"] = str(e)
+            processing_details["available"] = False
         except Exception as e:
             logger.error(f"An unexpected error occurred during voice authentication for {comm_id}: {e}", exc_info=True)
             detected_artifacts = ["unexpected_error"]
             processing_details["reason"] = str(e)
+            processing_details["available"] = False
         finally:
             await self._publish_results(
                 comm_id,
@@ -193,7 +205,7 @@ class VoiceAuthenticator:
                 processing_details
             )
 
-    async def _publish_results(self, comm_id: str, score: float, artifacts: list, details: dict):
+    async def _publish_results(self, comm_id: str, score: Optional[float], artifacts: list, details: dict):
         """Helper to update DB and publish results to event bus."""
         try:
             async for session in get_session():
@@ -206,7 +218,7 @@ class VoiceAuthenticator:
                         "voice_deepfake_details": json.dumps(details)
                     }
                 )
-                logger.info(f"Communication {comm_id} - Voice Deepfake Score: {score:.4f}, Artifacts: {artifacts} (DB updated)")
+                logger.info(f"Communication {comm_id} - Voice Deepfake Score: {score}, Artifacts: {artifacts} (DB updated)")
         except Exception as e:
             logger.error(f"Database update failed for voice deepfake results for {comm_id}: {e}", exc_info=True)
             raise DatabaseError(f"Failed to update DB for voice deepfake results: {comm_id}", original_exception=e)
@@ -217,7 +229,9 @@ class VoiceAuthenticator:
                 "communication_id": comm_id,
                 "media_type": "voice",
                 "voice_deepfake_score": score,
-                "detected_artifacts": artifacts
+                "detected_artifacts": artifacts,
+                "details": details,
+                "modality_available": details.get("available", True)
             }, key=comm_id)
             logger.info(f"Published voice deepfake results for {comm_id} to {TOPIC_DEEPFAKE_AUTH_RESULTS}")
         except Exception as e:

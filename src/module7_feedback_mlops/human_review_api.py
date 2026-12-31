@@ -9,7 +9,7 @@ from src.utils.logger import get_logger
 from src.database.connection_manager import get_session
 from src.database.crud_operations import get_ingested_message, update_ingested_message
 from src.database.models import CommunicationRecord
-from sqlalchemy import desc
+from sqlalchemy import desc, func
 from sqlalchemy.future import select # For asynchronous queries
 
 from src.event_bus.producer import kafka_producer # Use Kafka producer

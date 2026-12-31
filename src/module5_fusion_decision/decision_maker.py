@@ -100,7 +100,7 @@ class DecisionMaker:
                         "processed_data_path": record.processed_data_path,
                         "communication_id": record.communication_id,
                         "deepfake_score": record.deepfake_score, # Include final deepfake score
-                        "deepfake_fusion_details": json.loads(record.deepfake_fusion_details) if record.deepfake_fusion_details else {}
+                        "deepfake_fusion_details": json.loads(record.deepfake_diagnostics) if record.deepfake_diagnostics else {}
                     }
                     
                     # Update the record with final decision details

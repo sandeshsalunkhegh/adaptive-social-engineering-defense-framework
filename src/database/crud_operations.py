@@ -18,10 +18,16 @@ async def create_communication_record(session: AsyncSession, record_data: Dict[s
     Expects record_data to be a dictionary compatible with CommunicationRecord fields.
     Handles JSON string conversion for list/dict fields automatically if passed as Python objects.
     """
+    if "metadata" in record_data and "message_metadata" not in record_data:
+        record_data["message_metadata"] = record_data.pop("metadata")
+
     # Convert Python lists/dicts to JSON strings for relevant fields
-    for field in ['contextual_anomalies_detected', 'topic_drift_anomalies', 'extracted_entities',
-                  'image_deepfake_artifacts', 'voice_deepfake_artifacts', 'video_deepfake_artifacts',
-                  'deepfake_fusion_artifacts', 'detected_threats', 'fusion_details']:
+    for field in ['message_metadata', 'contextual_anomalies_detected', 'topic_drift_anomalies', 'topic_drift_details',
+                  'content_anomalies_detected', 'sentiment_details', 'intent_recognition_details',
+                  'extracted_entities', 'llm_analysis_anomalies', 'image_deepfake_artifacts',
+                  'image_deepfake_details', 'voice_deepfake_artifacts', 'voice_deepfake_details',
+                  'video_deepfake_artifacts', 'video_deepfake_details', 'deepfake_fusion_artifacts',
+                  'deepfake_fusion_details', 'deepfake_diagnostics', 'detected_threats', 'fusion_details']:
         if field in record_data and record_data[field] is not None:
             if isinstance(record_data[field], (list, dict)):
                 record_data[field] = json.dumps(record_data[field])
@@ -54,12 +60,19 @@ async def update_communication_record(session: AsyncSession, communication_id: s
         logger.warning(f"Communication record with communication_id {communication_id} not found for update.")
         return None
 
+    normalized_updates = {}
     for key, value in updates.items():
+        normalized_updates["message_metadata" if key == "metadata" else key] = value
+
+    for key, value in normalized_updates.items():
         if hasattr(record, key):
             # Convert Python lists/dicts to JSON strings for relevant fields
-            if key in ['contextual_anomalies_detected', 'topic_drift_anomalies', 'extracted_entities',
-                       'image_deepfake_artifacts', 'voice_deepfake_artifacts', 'video_deepfake_artifacts',
-                       'deepfake_fusion_artifacts', 'detected_threats', 'fusion_details'] and value is not None:
+            if key in ['message_metadata', 'contextual_anomalies_detected', 'topic_drift_anomalies', 'topic_drift_details',
+                       'content_anomalies_detected', 'sentiment_details', 'intent_recognition_details',
+                       'extracted_entities', 'llm_analysis_anomalies', 'image_deepfake_artifacts',
+                       'image_deepfake_details', 'voice_deepfake_artifacts', 'voice_deepfake_details',
+                       'video_deepfake_artifacts', 'video_deepfake_details', 'deepfake_fusion_artifacts',
+                       'deepfake_fusion_details', 'deepfake_diagnostics', 'detected_threats', 'fusion_details'] and value is not None:
                 if isinstance(value, (list, dict)):
                     setattr(record, key, json.dumps(value))
                 else: # Assume it's already a string if not list/dict
@@ -72,7 +85,7 @@ async def update_communication_record(session: AsyncSession, communication_id: s
     session.add(record) # Mark the object as dirty for update
     await session.commit()
     await session.refresh(record)
-    logger.info(f"Updated communication record {communication_id} with: {updates.keys()}")
+    logger.info(f"Updated communication record {communication_id} with: {normalized_updates.keys()}")
     return record
 
 # Alias for backward compatibility

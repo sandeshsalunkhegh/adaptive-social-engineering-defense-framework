@@ -7,7 +7,7 @@ from src.event_bus.consumer import KafkaConsumer
 from src.event_bus.producer import event_producer
 from src.database.connection_manager import get_session
 from src.database.crud_operations import update_ingested_message, get_ingested_message
-from src.utils.constants import TOPIC_DEEPFAKE_AUTH_RESULTS, TOPIC_FUSED_DEEPFAKE_RESULTS
+from src.utils.constants import TOPIC_DEEPFAKE_AUTH_RESULTS, TOPIC_FUSED_DEEPFAKE_RESULTS, STATUS_ERROR
 from src.utils.exceptions import DatabaseError, EventBusError
 
 logger = get_logger(__name__)
@@ -49,8 +49,14 @@ class MultimodalFusion:
                     update_fields["image_deepfake_score"] = message.get("image_deepfake_score", 0.0)
                     update_fields["image_deepfake_artifacts"] = json.dumps(message.get("detected_artifacts", []))
                 elif media_type == "voice":
-                    update_fields["voice_deepfake_score"] = message.get("voice_deepfake_score", 0.0)
+                    voice_available = message.get("modality_available", True)
+                    update_fields["voice_deepfake_score"] = (
+                        message.get("voice_deepfake_score", 0.0) if voice_available else None
+                    )
                     update_fields["voice_deepfake_artifacts"] = json.dumps(message.get("detected_artifacts", []))
+                    voice_details = dict(message.get("details") or {})
+                    voice_details["available"] = voice_available
+                    update_fields["voice_deepfake_details"] = json.dumps(voice_details)
                 elif media_type == "video":
                     update_fields["video_deepfake_score"] = message.get("video_deepfake_score", 0.0)
                     update_fields["video_deepfake_artifacts"] = json.dumps(message.get("detected_artifacts", []))
@@ -88,7 +94,11 @@ class MultimodalFusion:
                         fusion_ready_details["image_artifacts"] = json.loads(record.image_deepfake_artifacts or "[]")
 
                 if "voice" in expected_modalities:
-                    if record.voice_deepfake_score is None:
+                    voice_details = json.loads(record.voice_deepfake_details or "{}")
+                    voice_available = voice_details.get("available", True)
+                    if not voice_available:
+                        logger.info(f"Excluding unavailable voice modality for {comm_id} from fusion")
+                    elif record.voice_deepfake_score is None:
                         all_modalities_processed = False
                     else:
                         fusion_ready_details["voice_score"] = record.voice_deepfake_score
@@ -102,7 +112,13 @@ class MultimodalFusion:
                         fusion_ready_details["video_artifacts"] = json.loads(record.video_deepfake_artifacts or "[]")
 
                 if all_modalities_processed:
-                    await self._perform_fusion(record, fusion_ready_details, session)
+                    if not fusion_ready_details:
+                        await update_ingested_message(session, comm_id, {
+                            "status": STATUS_ERROR,
+                            "last_error": "No deepfake modality could be analyzed",
+                        })
+                    else:
+                        await self._perform_fusion(record, fusion_ready_details, session)
                 else:
                     logger.debug(f"Still waiting for all modalities for {comm_id} (Expected: {expected_modalities}, Received: {fusion_ready_details.keys()})")
 
@@ -127,20 +143,24 @@ class MultimodalFusion:
         # Weighted average example (weights can be tuned)
         # Assuming higher scores indicate higher likelihood of deepfake
         active_scores = []
+        total_weight = 0.0
         if "image_score" in scores_and_artifacts and scores_and_artifacts["image_score"] is not None:
             active_scores.append(scores_and_artifacts["image_score"] * 0.4) # Weight for image
+            total_weight += 0.4
             fused_artifacts.extend(scores_and_artifacts["image_artifacts"])
 
         if "voice_score" in scores_and_artifacts and scores_and_artifacts["voice_score"] is not None:
             active_scores.append(scores_and_artifacts["voice_score"] * 0.4) # Weight for voice
+            total_weight += 0.4
             fused_artifacts.extend(scores_and_artifacts["voice_artifacts"])
 
         if "video_score" in scores_and_artifacts and scores_and_artifacts["video_score"] is not None:
             active_scores.append(scores_and_artifacts["video_score"] * 0.2) # Weight for video (less impactful if image/voice are strong)
+            total_weight += 0.2
             fused_artifacts.extend(scores_and_artifacts["video_artifacts"])
 
-        if active_scores:
-            overall_deepfake_score = sum(active_scores) / len(active_scores) # Simple average based on processed modalities
+        if active_scores and total_weight > 0:
+            overall_deepfake_score = sum(active_scores) / total_weight
         
         # --- Cross-modal Consistency Checks (Placeholder) ---
         # Example: if voice score is high but no facial deepfake detected in video
@@ -160,7 +180,7 @@ class MultimodalFusion:
             await update_ingested_message(session, comm_id, {
                 "deepfake_score": overall_deepfake_score,
                 "deepfake_fusion_artifacts": json.dumps(list(set(fused_artifacts))), # Remove duplicates
-                "deepfake_fusion_details": json.dumps(fusion_details)
+                "deepfake_diagnostics": json.dumps(fusion_details)
             })
             logger.info(f"Communication {comm_id} - Overall Deepfake Score: {overall_deepfake_score:.4f}, Fused Artifacts: {list(set(fused_artifacts))} (DB updated)")
         except Exception as e:
